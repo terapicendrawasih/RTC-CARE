@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>RTC CARE — Sistem Manajemen Klinik Terapi</title>
+  <!-- Preconnect: hanya font (ikon kini inline, tanpa CDN) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="js/config.js"></script>
+  <script src="js/icons.js"></script>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <div id="rtc-progress" aria-hidden="true"></div>
+
+  <!-- TOAST NOTIFICATION CONTAINER -->
+  <div id="toast-container" class="fixed top-4 right-4 left-4 sm:left-auto sm:w-96 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- MODAL CONTAINER -->
+  <div id="modal-backdrop" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 hidden items-end sm:items-center justify-center p-0 sm:p-4">
+    <div id="modal-panel" role="dialog" aria-modal="true" aria-labelledby="modal-title" class="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-xl max-h-[90vh] flex flex-col overflow-hidden animate-fade">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h3 id="modal-title" class="text-base font-bold text-slate-900">Judul Modal</h3>
+        <button onclick="closeModal()" aria-label="Tutup" class="p-2 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="modal-body" class="p-5 overflow-y-auto space-y-4 text-sm"></div>
+    </div>
+  </div>
+
+  <!-- ROOT APP CONTAINER -->
+  <div id="app-root" class="flex-1 flex flex-col"></div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>
