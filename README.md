@@ -1,18 +1,14 @@
-# RTC CARE — Frontend (GitHub Pages)
+# RTC CARE — Frontend V75 (GitHub Pages)
 
-Frontend statis aplikasi manajemen klinik terapi RTC CARE V74. Seluruh data & logika bisnis ada di backend
-Google Apps Script (REST API JSON); repository ini **hanya** berisi tampilan.
+Frontend statis. Seluruh data & logika ada di backend Google Apps Script (REST API JSON). Repository ini **hanya** berisi tampilan.
 
 ```
-index.html          ← halaman utama (GitHub Pages hanya membaca index.html di root)
-css/style.css       ← gaya + CSS Tailwind statis
-js/config.js        ← SATU-SATUNYA berkas yang perlu diedit: isi GAS_URL
+index.html          ← halaman utama (harus di root repo)
+css/style.css       ← gaya dasar + utilitas
+css/theme.css       ← tema V75 (palet, sidebar, navigasi bawah, kartu KPI)
+js/config.js        ← satu-satunya berkas konfigurasi: GAS_URL
 js/icons.js         ← ikon inline
-js/app.js           ← seluruh logika aplikasi (fetch ke GAS)
+js/app.js           ← logika aplikasi
 PANDUAN-INSTALASI.md
 ```
-
-**Sebelum deploy:** buka `js/config.js`, ganti `ISI_URL_EXEC_DI_SINI` dengan URL Web App (berakhiran `/exec`).
-Panduan langkah demi langkah: lihat `PANDUAN-INSTALASI.md`.
-
-Repository ini tidak memuat kredensial, ID spreadsheet, atau data pasien.
+Tidak ada kredensial, ID spreadsheet, atau data pasien di repository ini.

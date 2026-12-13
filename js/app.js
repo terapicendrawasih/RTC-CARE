@@ -72,7 +72,7 @@
      * WRAPPER PANGGILAN SERVER (V74: fetch ke GAS REST API) & UTILITAS UI (v37: batas waktu, retry baca, sesi kedaluwarsa, indikator sibuk)
      * ========================================================================
      */
-    const READ_FN = /^get[A-Z]/;
+    const READ_FN = /^(get[A-Z]|batch$)/;
     const SESSION_ERR = /(sesi tidak valid|sesi telah diakhiri|sesi tidak ditemukan|masa berlaku sesi|akun pengguna tidak aktif)/i;
     const TRANSIENT_ERR = /(too many|service invoked|rate limit|temporar|network|koneksi|failed to fetch|timed? ?out|waktu habis|tidak merespons|internal error|server error|try again|sedang sibuk)/i;
     const NET = { inflight: 0, writes: 0, showTimer: null };
@@ -90,7 +90,24 @@
       }
     }
 
+    /* V75: telemetri ringan (lihat window.RTC_PERF di konsol) + deduplikasi permintaan BACA kembar yang sedang berjalan
+       (prefetch & klik pengguna untuk data yang sama menumpang satu panggilan, bukan dua eksekusi server). */
+    const PERF_LOG = window.RTC_PERF = { calls: 0, slow: 0, lastMs: 0, avgServerMs: 0, saved: 0 };
+    const INFLIGHT = new Map();
+    function cloneRes_(r) { try { return (r && typeof r === 'object') ? JSON.parse(JSON.stringify(r)) : r; } catch (e) { return r; } }
     function callServer(functionName, payload, opts) {
+      opts = opts || {};
+      if (!READ_FN.test(functionName) || opts.noDedupe) return callServerRaw_(functionName, payload, opts);
+      const key = RC.epoch + '|' + functionName + '|' + JSON.stringify(payload || {});
+      const hit = INFLIGHT.get(key);
+      if (hit) { PERF_LOG.saved++; return hit.then(cloneRes_); }
+      const pr = callServerRaw_(functionName, payload, opts);
+      INFLIGHT.set(key, pr);
+      const done = function () { if (INFLIGHT.get(key) === pr) INFLIGHT.delete(key); };
+      pr.then(done, done);
+      return pr;
+    }
+    function callServerRaw_(functionName, payload, opts) {
       opts = opts || {};
       const isRead = READ_FN.test(functionName);
       const timeoutMs = opts.timeout || (isRead ? 60000 : 90000);
@@ -127,6 +144,7 @@
                 fail(new Error('Respons server tidak valid. Pastikan URL Web App benar dan akses diatur "Siapa saja" (Anyone).')); return;
               }
               if (!env || typeof env !== 'object') { fail(new Error('Respons server tidak dikenali.')); return; }
+              if (typeof env.ms === 'number') { PERF_LOG.calls++; PERF_LOG.lastMs = env.ms; PERF_LOG.avgServerMs = Math.round((PERF_LOG.avgServerMs * (PERF_LOG.calls - 1) + env.ms) / PERF_LOG.calls); if (env.ms > 4000) PERF_LOG.slow++; }
               if (env.ok === false) { fail(new Error(env.error || 'Terjadi kesalahan di server.')); return; }
               done = true; clearTimeout(timer); resolve(env.result);
             }).catch(fail);
@@ -168,7 +186,7 @@
     }
     /* V73: epoch naik setiap cache dibuang (ada tulis / sesi berakhir / muat ulang). Respons baca yang DIMULAI sebelum tulis tetapi
        tiba SESUDAH tulis tidak boleh masuk cache (sebelumnya bisa menyimpan data basi sampai 5 menit). */
-    function rcClear_() { RC.map.clear(); RC.epoch++; }
+    function rcClear_() { RC.map.clear(); RC.epoch++; if (typeof SNAP !== 'undefined') SNAP.map.clear(); }
     function rcStore_(key, res, ep) {
       if (ep !== RC.epoch || !res || !res.success) return false;
       RC.map.set(key, { res: res, at: Date.now(), sig: JSON.stringify(res.data) });
@@ -207,6 +225,48 @@
      * (Pasien; Supervisi untuk Owner/Terapis) dimuat berurutan di latar belakang ke cache baca, sehingga berpindah menu terasa
      * seketika. Dilewati bila Hemat Data aktif / jaringan 2G / tab tersembunyi, dan tidak pernah mengganggu panggilan pengguna.
      */
+    /**
+     * V75: CACHE TAMPILAN (snapshot). Menu yang pernah dibuka ditampilkan SEKETIKA (hanya-baca, tanpa skeleton) selagi data
+     * segar diambil; begitu data tiba tampilan diganti dengan yang hidup. Seluruh snapshot dibuang pada setiap tulis, muat ulang,
+     * ganti peran, dan logout (via rcClear_), sehingga tidak pernah menampilkan data basi setelah perubahan oleh pengguna ini.
+     * Disimpan di MEMORI saja (bukan localStorage): data pasien tidak tertinggal di perangkat.
+     */
+    const SNAP = { map: new Map(), ttl: 600000, max: 14 };
+    function subKey_(v) { if (!v) return ''; if (typeof v !== 'object') return String(v); return String(v.id || v.patient_id || v.enrollment_id || JSON.stringify(v).slice(0, 60)); }
+    function snapKey_() {
+      const u = STATE.user; if (!u || !STATE.token) return '';
+      return [String(STATE.token).slice(-10), u.activeRole, STATE.activeTab, subKey_(STATE.packagePatient), subKey_(STATE.schedulePatient),
+        subKey_(STATE.patientDetail), subKey_(STATE.pubPatient), JSON.stringify(STATE.pagination || {})].join('|');
+    }
+    function snapSave_(key, html) {
+      if (!key || !html || html.length > 600000) return;
+      SNAP.map.set(key, { html: html, at: Date.now() });
+      if (SNAP.map.size > SNAP.max) SNAP.map.delete(SNAP.map.keys().next().value);
+    }
+    function snapGet_(key) {
+      const h = key && SNAP.map.get(key);
+      return (h && (Date.now() - h.at) < SNAP.ttl) ? h.html : null;
+    }
+
+    /** V75: prefetch BERKELOMPOK — beberapa daftar dalam SATU permintaan (satu eksekusi server). Mundur otomatis ke panggilan satuan
+        bila backend lama (V74) belum punya rute batch. */
+    let BATCH_OK = true;
+    function rcPrefetchBatch_(tasks) {
+      const todo = tasks.filter(function (t) { const h = RC.map.get(rcKey_(t[0], t[1])); return !h || (Date.now() - h.at) >= RC.ttl - 30000; });
+      if (todo.length === 0) return Promise.resolve(false);
+      if (!BATCH_OK || todo.length === 1) return rcPrefetch_(todo[0][0], todo[0][1]);
+      const ep = RC.epoch;
+      return callServer('batch', { token: STATE.token, calls: todo.map(function (t) { return { fn: t[0], payload: t[1] }; }) }, { quiet: true, retry: 0, timeout: 40000 })
+        .then(function (arr) {
+          if (!Array.isArray(arr)) { BATCH_OK = false; return false; }
+          arr.forEach(function (r, i) { if (r && r.ok) rcStore_(rcKey_(todo[i][0], todo[i][1]), r.result, ep); });
+          return true;
+        })
+        .catch(function (err) {
+          if (/tidak dikenal|batch/i.test(String(err && err.message))) BATCH_OK = false;
+          return false;
+        });
+    }
     function rcPrefetch_(fn, payload) {
       const key = rcKey_(fn, payload), hit = RC.map.get(key);
       if (hit && (Date.now() - hit.at) < RC.ttl - 30000) return Promise.resolve(false);
@@ -240,9 +300,9 @@
           if (++tries <= 8) STATE._pfTimer = setTimeout(step, 2500);
           return;
         }
-        const t = prefetchTasks_().filter(function (x) { const h = RC.map.get(rcKey_(x[0], x[1])); return !h || (Date.now() - h.at) >= RC.ttl - 30000; })[0];
-        if (!t) return;
-        rcPrefetch_(t[0], t[1]).then(function () { STATE._pfTimer = setTimeout(step, 600); });
+        const list = prefetchTasks_().filter(function (x) { const h = RC.map.get(rcKey_(x[0], x[1])); return !h || (Date.now() - h.at) >= RC.ttl - 30000; });
+        if (list.length === 0) return;
+        rcPrefetchBatch_(list.slice(0, 4)).then(function () { STATE._pfTimer = setTimeout(step, 900); });
       };
       STATE._pfTimer = setTimeout(step, 1800);
     }
@@ -645,7 +705,7 @@
     function renderLoginPage() {
       const isEmployee = STATE.portalTab === 'employee';
       document.getElementById('app-root').innerHTML = `
-        <div class="flex-1 flex flex-col justify-center items-center px-4 py-8 bg-slate-50">
+        <div class="flex-1 flex flex-col justify-center items-center px-4 py-8 rtc-login-bg">
           <div class="w-full max-w-md saas-card p-6 sm:p-8 animate-fade">
             <!-- Brand Header -->
             <div class="flex flex-col items-center text-center mb-6">
@@ -917,8 +977,9 @@
         (active ? 'nav-pill-active' : 'text-slate-600 hover:bg-slate-200/60');
     }
     function botNavClass(active) {
-      return 'rtc-bnav-btn transition ' + (active ? 'bottom-nav-active bg-sky-50/80 font-bold' : 'text-slate-500 hover:text-slate-800 font-medium');
+      return 'rtc-bnav-btn transition ' + (active ? 'bottom-nav-active font-bold' : 'font-medium');
     }
+    function sideNavClass(active) { return 'rtc-side-item' + (active ? ' is-active' : ''); }
 
     function renderMainShell() {
       const user = STATE.user;
@@ -942,71 +1003,76 @@
       const moreItems = needMore ? navItems.slice(MAX_BOTTOM_ITEMS - 1) : [];
       const moreActive = moreItems.some(i => i.id === STATE.activeTab);
 
+      const firstName = String(user.displayName || '').trim().split(/\s+/)[0] || 'Pengguna';
+      const initials = String(user.displayName || '?').trim().split(/\s+/).slice(0, 2).map(w => w.charAt(0).toUpperCase()).join('') || '?';
+      const activeItem = navItems.find(n => n.id === STATE.activeTab) || navItems[0];
+      const todayLabel = new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      const roleBtn = hasMultiRole
+        ? `<button onclick="openRoleSwitchModal()" class="rtc-role" title="Ganti Konteks Peran" aria-label="Ganti peran, saat ini ${escapeHtml(user.activeRole)}"><span>${escapeHtml(user.activeRole.toUpperCase())}</span><i data-lucide="repeat" class="w-3 h-3"></i></button>`
+        : `<span class="rtc-role">${escapeHtml(user.activeRole.toUpperCase())}</span>`;
+      const logoImg = `<img src="${escapeHtml(APP_CONFIG.logoUrl)}" alt="" onerror="this.style.display='none'" />`;
+
       document.getElementById('app-root').innerHTML = `
-        <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200" style="padding-top: env(safe-area-inset-top, 0px)">
-          <div class="rtc-container rtc-header-inner h-14 flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <img src="${escapeHtml(APP_CONFIG.logoUrl)}" alt="Logo RTC CARE" class="h-9 w-auto max-w-[110px] object-contain shrink-0" onerror="this.style.display='none'" />
-              <div class="truncate hidden min-[420px]:block">
-                <div class="text-sm font-extrabold tracking-wider text-slate-900 leading-none truncate uppercase">${escapeHtml(APP_CONFIG.appName)}</div>
-                <div class="text-[11px] text-slate-500 mt-0.5 truncate">${escapeHtml(user.displayName)}</div>
-              </div>
+        <div class="rtc-app">
+          <aside class="rtc-side" aria-label="Menu utama">
+            <div class="rtc-side-brand">
+              <span class="rtc-logo-chip">${logoImg}</span>
+              <div><b>${escapeHtml(APP_CONFIG.appName)}</b><small>Klinik Terapi</small></div>
             </div>
-
-            <div class="flex items-center gap-1 sm:gap-2 shrink-0">
-              ${hasMultiRole ? `
-                <button onclick="openRoleSwitchModal()" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${roleBadgeColors[user.activeRole] || ''}" title="Ganti Konteks Peran" aria-label="Ganti peran">
-                  <span>${escapeHtml(user.activeRole.toUpperCase())}</span>
-                  <i data-lucide="repeat" class="w-3 h-3"></i>
-                </button>
-              ` : `
-                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold border ${roleBadgeColors[user.activeRole] || ''}">
-                  ${escapeHtml(user.activeRole.toUpperCase())}
-                </span>
-              `}
-              <button onclick="refreshCurrentView()" class="inline-flex items-center justify-center p-2 rounded-lg text-slate-600 hover:bg-slate-100 transition" title="Muat ulang data" aria-label="Muat ulang data">
-                <i data-lucide="refresh-cw" class="w-4 h-4"></i>
-              </button>
-              <button onclick="openChangePasswordModal()" class="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition" title="Ubah Kata Sandi" aria-label="Ubah kata sandi">
-                <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
-                <span class="hidden lg:inline">Ubah Password</span>
-              </button>
-              <button onclick="logout()" class="inline-flex items-center justify-center p-2 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition" title="Keluar" aria-label="Keluar">
-                <i data-lucide="log-out" class="w-4 h-4"></i>
-              </button>
-            </div>
-          </div>
-
-          <div class="hidden md:block border-t border-slate-100 bg-slate-50/70">
-            <div class="rtc-container rtc-nav-scroll flex items-center gap-1.5 py-1.5 overflow-x-auto">
+            <nav class="rtc-side-nav" aria-label="Navigasi utama">
               ${navItems.map(item => `
-                <button id="top-nav-${item.id}" data-nav="${item.id}" onclick="navigateTab('${item.id}')" class="${topNavClass(STATE.activeTab === item.id)}">
-                  <i data-lucide="${item.icon}" class="w-3.5 h-3.5 shrink-0"></i>
-                  <span>${escapeHtml(item.label)}</span>
-                </button>
-              `).join('')}
+                <button id="side-nav-${item.id}" data-nav="${item.id}" onclick="navigateTab('${item.id}')" class="${sideNavClass(STATE.activeTab === item.id)}" ${STATE.activeTab === item.id ? 'aria-current="page"' : ''}>
+                  <i data-lucide="${item.icon}" class="w-5 h-5 shrink-0"></i><span>${escapeHtml(item.label)}</span>
+                </button>`).join('')}
+            </nav>
+            <div class="rtc-side-foot">
+              <div class="rtc-side-user"><span class="rtc-avatar" aria-hidden="true">${escapeHtml(initials)}</span><div class="min-w-0"><b>${escapeHtml(user.displayName)}</b><small>${escapeHtml(user.activeRole.toUpperCase())}</small></div></div>
+              <button onclick="openChangePasswordModal()" class="rtc-side-link"><i data-lucide="key-round" class="w-4 h-4"></i><span>Ubah Kata Sandi</span></button>
+              <button onclick="logout()" class="rtc-side-link"><i data-lucide="log-out" class="w-4 h-4"></i><span>Keluar</span></button>
             </div>
-          </div>
-        </header>
+          </aside>
 
-        <main id="main-content" class="flex-1 rtc-container rtc-main-pad rtc-dense pt-3 sm:pt-4 pb-8"></main>
+          <div class="rtc-stage">
+            <header class="rtc-top">
+              <div class="rtc-container rtc-top-inner">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <span class="rtc-logo-chip rtc-only-mobile">${logoImg}</span>
+                  <div class="rtc-hello rtc-only-mobile"><b>Halo, ${escapeHtml(firstName)}</b><small>${escapeHtml(APP_CONFIG.appName)} · ${escapeHtml(user.activeRole.toUpperCase())}</small></div>
+                  <div class="rtc-only-desktop min-w-0"><h1 id="rtc-page-title" class="rtc-page-title">${escapeHtml(activeItem.label)}</h1><div class="rtc-page-sub">${escapeHtml(todayLabel)}</div></div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  ${roleBtn}
+                  <button onclick="refreshCurrentView()" class="rtc-iconbtn" title="Muat ulang data" aria-label="Muat ulang data"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
+                  <button onclick="openChangePasswordModal()" class="rtc-iconbtn rtc-only-mobile" title="Ubah Kata Sandi" aria-label="Ubah kata sandi"><i data-lucide="key-round" class="w-4 h-4"></i></button>
+                  <button onclick="logout()" class="rtc-iconbtn danger rtc-only-mobile" title="Keluar" aria-label="Keluar"><i data-lucide="log-out" class="w-4 h-4"></i></button>
+                </div>
+              </div>
+              <div class="hidden md:block rtc-tabs">
+                <div class="rtc-container rtc-nav-scroll flex items-center gap-1.5 overflow-x-auto" role="navigation" aria-label="Navigasi utama">
+                  ${navItems.map(item => `
+                    <button id="top-nav-${item.id}" data-nav="${item.id}" onclick="navigateTab('${item.id}')" class="${topNavClass(STATE.activeTab === item.id)}">
+                      <i data-lucide="${item.icon}" class="w-3.5 h-3.5 shrink-0"></i><span>${escapeHtml(item.label)}</span>
+                    </button>`).join('')}
+                </div>
+              </div>
+            </header>
 
-        <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-1.5 pt-1 rtc-bottom-nav" aria-label="Navigasi utama">
-          <div id="mobile-nav-track" class="flex items-stretch gap-1">
-            ${bottomItems.map(item => `
-              <button id="mob-nav-${item.id}" data-nav="${item.id}" onclick="navigateTab('${item.id}')" class="${botNavClass(STATE.activeTab === item.id)}">
-                <i data-lucide="${item.icon}" class="w-5 h-5 shrink-0"></i>
-                <span>${escapeHtml(item.label)}</span>
-              </button>
-            `).join('')}
-            ${needMore ? `
-              <button id="mob-nav-more" onclick="openMoreMenu()" class="${botNavClass(moreActive)}" aria-haspopup="dialog">
-                <i data-lucide="ellipsis" class="w-5 h-5 shrink-0"></i>
-                <span>Lainnya</span>
-              </button>
-            ` : ''}
+            <main id="main-content" class="flex-1 rtc-container rtc-main-pad rtc-dense pt-3 sm:pt-4 pb-8"></main>
           </div>
-        </nav>
+
+          <nav class="md:hidden rtc-bnav" aria-label="Navigasi utama">
+            <div id="mobile-nav-track" class="flex items-stretch gap-1">
+              ${bottomItems.map(item => `
+                <button id="mob-nav-${item.id}" data-nav="${item.id}" onclick="navigateTab('${item.id}')" class="${botNavClass(STATE.activeTab === item.id)}" ${STATE.activeTab === item.id ? 'aria-current="page"' : ''}>
+                  <i data-lucide="${item.icon}" class="w-5 h-5 shrink-0"></i><span>${escapeHtml(item.label)}</span>
+                </button>`).join('')}
+              ${needMore ? `
+                <button id="mob-nav-more" onclick="openMoreMenu()" class="${botNavClass(moreActive)}" aria-haspopup="dialog">
+                  <i data-lucide="ellipsis" class="w-5 h-5 shrink-0"></i><span>Lainnya</span>
+                </button>` : ''}
+            </div>
+          </nav>
+        </div>
       `;
       STATE.moreItems = moreItems;
       refreshIcons();
@@ -1017,8 +1083,11 @@
     function updateNavActive() {
       document.querySelectorAll('[data-nav]').forEach(btn => {
         const active = btn.getAttribute('data-nav') === STATE.activeTab;
-        btn.className = btn.id.indexOf('top-nav-') === 0 ? topNavClass(active) : botNavClass(active);
+        btn.className = btn.id.indexOf('top-nav-') === 0 ? topNavClass(active) : (btn.id.indexOf('side-nav-') === 0 ? sideNavClass(active) : botNavClass(active));
+        if (active) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
       });
+      const ttl = document.getElementById('rtc-page-title');
+      if (ttl) { const it = getNavItemsForRole(STATE.user.activeRole).find(n => n.id === STATE.activeTab); if (it) ttl.textContent = it.label; }
       const more = document.getElementById('mob-nav-more');
       if (more) more.className = botNavClass((STATE.moreItems || []).some(i => i.id === STATE.activeTab));
       const topBtn = document.getElementById('top-nav-' + STATE.activeTab);
@@ -1132,7 +1201,11 @@
       if (!container) return;
       const tabAtStart = STATE.activeTab;
       const myRender = bumpSeq('tab');
-      container.innerHTML = renderSkeleton();
+      const epochAtStart = RC.epoch;
+      const sKey = snapKey_();
+      const snapHtml = snapGet_(sKey);
+      if (snapHtml) { container.innerHTML = snapHtml; container.classList.add('rtc-snap'); refreshIcons(); }
+      else { container.classList.remove('rtc-snap'); container.innerHTML = renderSkeleton(); }
       syncViewportAdaptation();
 
       try {
@@ -1149,6 +1222,7 @@
         }
       } catch (err) {
         if (staleSeq('tab', myRender) || tabAtStart !== STATE.activeTab) return;
+        container.classList.remove('rtc-snap');
         container.innerHTML = `
           <div class="saas-card p-6 text-center space-y-3">
             <p class="text-sm font-semibold text-rose-700">Gagal memuat halaman</p>
@@ -1156,8 +1230,11 @@
             <button onclick="renderActiveTabContent()" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Coba Lagi</button>
           </div>`;
       }
+      if (staleSeq('tab', myRender) || tabAtStart !== STATE.activeTab) return;
+      container.classList.remove('rtc-snap');
       refreshIcons();
       makeTablesResponsive(container);
+      if (epochAtStart === RC.epoch && sKey === snapKey_() && !container.querySelector('.animate-pulse')) snapSave_(sKey, container.innerHTML);
     }
 
     /**
@@ -1282,23 +1359,19 @@
       }
 
       const kpiStyles = [
-        { accent: '#0284c7', icon: 'users', badgeBg: 'bg-sky-50 text-sky-700' },
-        { accent: '#0d9488', icon: 'calendar-check', badgeBg: 'bg-teal-50 text-teal-700' },
-        { accent: '#d97706', icon: 'clipboard-check', badgeBg: 'bg-amber-50 text-amber-700' },
-        { accent: '#059669', icon: 'wallet', badgeBg: 'bg-emerald-50 text-emerald-700' }
+        { bg: '#d9f1f8', fg: '#0a6c8c', icon: 'users' },
+        { bg: '#d6f5ec', fg: '#0f766e', icon: 'calendar-check' },
+        { bg: '#fdecc8', fg: '#a15c07', icon: 'clipboard-check' },
+        { bg: '#dcf5e1', fg: '#15803d', icon: 'wallet' }
       ];
       const metricsHtml = Array.isArray(d.metrics) ? d.metrics.map((m, idx) => {
         const st = kpiStyles[idx % kpiStyles.length];
         return `
-          <div class="saas-card rtc-kpi-card p-4 flex flex-col justify-between" style="--kpi-accent: ${st.accent};">
-            <div class="flex items-start justify-between gap-2">
-              <div class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider leading-snug">${escapeHtml(m.label)}</div>
-              <span class="w-7 h-7 rounded-lg ${st.badgeBg} inline-flex items-center justify-center shrink-0">
-                <i data-lucide="${st.icon}" class="w-3.5 h-3.5"></i>
-              </span>
-            </div>
-            <div class="text-xl sm:text-2xl font-bold text-slate-900 mt-2 tracking-tight">${escapeHtml(m.value)}</div>
-            <div class="text-[11px] font-medium text-slate-500 mt-1.5 leading-snug">${escapeHtml(m.sub)}</div>
+          <div class="saas-card rtc-kpi-card rtc-kpi" style="--kpi-bg:${st.bg};--kpi-fg:${st.fg};">
+            <span class="rtc-kpi-ico"><i data-lucide="${st.icon}" class="w-5 h-5"></i></span>
+            <div class="rtc-kpi-val">${escapeHtml(m.value)}</div>
+            <div class="rtc-kpi-label">${escapeHtml(m.label)}</div>
+            <div class="rtc-kpi-sub">${escapeHtml(m.sub)}</div>
           </div>
         `;
       }).join('') : '';
@@ -7849,13 +7922,11 @@ const RTC_STANDARD_POSITIONS = [
      * ===================================================================== */
     function kpiCardHtml_(label, value, sub, accent, icon, cls, valueCls) {
       return `
-        <div class="saas-card rtc-kpi-card p-3.5 flex flex-col justify-between ${cls || ''}" style="--kpi-accent: ${accent};">
-          <div class="flex items-start justify-between gap-2">
-            <div class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider leading-snug">${escapeHtml(label)}</div>
-            <span class="w-7 h-7 rounded-lg bg-slate-50 text-slate-600 inline-flex items-center justify-center shrink-0"><i data-lucide="${icon}" class="w-3.5 h-3.5"></i></span>
-          </div>
-          <div class="text-xl sm:text-2xl font-bold ${valueCls || 'text-slate-900'} mt-2 tracking-tight break-words">${escapeHtml(value)}</div>
-          <div class="text-[11px] font-medium text-slate-500 mt-1.5 leading-snug">${sub}</div>
+        <div class="saas-card rtc-kpi-card rtc-kpi ${cls || ''}" style="--kpi-bg:${accent}22;--kpi-fg:${accent};">
+          <span class="rtc-kpi-ico"><i data-lucide="${icon}" class="w-5 h-5"></i></span>
+          <div class="rtc-kpi-val ${valueCls || ''}">${escapeHtml(value)}</div>
+          <div class="rtc-kpi-label">${escapeHtml(label)}</div>
+          <div class="rtc-kpi-sub">${sub}</div>
         </div>`;
     }
 
