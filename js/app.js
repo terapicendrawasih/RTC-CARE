@@ -92,16 +92,77 @@
 
     /* V75: telemetri ringan (lihat window.RTC_PERF di konsol) + deduplikasi permintaan BACA kembar yang sedang berjalan
        (prefetch & klik pengguna untuk data yang sama menumpang satu panggilan, bukan dua eksekusi server). */
-    const PERF_LOG = window.RTC_PERF = { calls: 0, slow: 0, lastMs: 0, avgServerMs: 0, saved: 0 };
+    const PERF_LOG = window.RTC_PERF = { calls: 0, slow: 0, lastMs: 0, avgServerMs: 0, saved: 0, batches: 0, batchedCalls: 0, warmHits: 0 };
     const INFLIGHT = new Map();
     function cloneRes_(r) { try { return (r && typeof r === 'object') ? JSON.parse(JSON.stringify(r)) : r; } catch (e) { return r; } }
+
+    /* V76 (gas-scale-turbo 4.2): BATCHER OTOMATIS. Beberapa panggilan BACA yang dibuat pada tick yang sama (Promise.all di Paket,
+       Fee, Tim, formulir jadwal, login) digabung menjadi SATU permintaan "batch" => satu eksekusi server, bukan N. Panggilan tunggal
+       tetap langsung. Fungsi berat (laporan keuangan) tidak digabung agar tidak menahan tampilan utama. Mundur otomatis ke
+       panggilan satuan bila backend lama (V74) tidak punya rute batch. Matikan darurat: window.RTC_CONFIG.AUTO_BATCH = false. */
+    let BATCH_OK = true;
+    const BATCH_MAX = 8;
+    const NO_BATCH_FN = { getBootstrapData: 1, getDashboardSummary: 1, getOwnerCashFlow: 1, getOwnerFinancialAndFeeReport: 1, getLegacyFileContent: 1, getClinicalRecordsByEnrollment: 1 }; // jalur kritis/berat tetap paralel agar tampilan pertama tidak tertahan
+    const BQ = { items: [], timer: null };
+    function autoBatchOn_() { return BATCH_OK && !(window.RTC_CONFIG && window.RTC_CONFIG.AUTO_BATCH === false); }
+    function sessionCheck_(res) {
+      if (res && res.success === false && STATE.token && SESSION_ERR.test(String(res.message || ''))) handleSessionExpired(res.message);
+    }
+    function enqueueBatch_(fn, payload, opts) {
+      return new Promise(function (resolve, reject) {
+        BQ.items.push({ fn: fn, payload: payload, opts: opts, resolve: resolve, reject: reject });
+        if (!BQ.timer) BQ.timer = setTimeout(flushBatchQueue_, 6);
+      });
+    }
+    function flushBatchQueue_() {
+      BQ.timer = null;
+      const all = BQ.items; BQ.items = [];
+      const byToken = new Map();
+      all.forEach(function (it) { const t = String((it.payload && it.payload.token) || ''); if (!byToken.has(t)) byToken.set(t, []); byToken.get(t).push(it); });
+      byToken.forEach(function (list, token) {
+        for (let i = 0; i < list.length; i += BATCH_MAX) sendBatchChunk_(list.slice(i, i + BATCH_MAX), token);
+      });
+    }
+    function sendSingles_(list) {
+      list.forEach(function (it) { callServerRaw_(it.fn, it.payload, it.opts).then(it.resolve, it.reject); });
+    }
+    function sendBatchChunk_(list, token) {
+      if (list.length === 1) { sendSingles_(list); return; }
+      const allQuiet = list.every(function (it) { return !!(it.opts && it.opts.quiet); });
+      const maxTimeout = list.reduce(function (m, it) { return Math.max(m, (it.opts && it.opts.timeout) || 0); }, 0) || 60000;
+      PERF_LOG.batches++; PERF_LOG.batchedCalls += list.length; PERF_LOG.saved += list.length - 1;
+      callServerRaw_('batch', { token: token, calls: list.map(function (it) { return { fn: it.fn, payload: it.payload }; }) },
+        { quiet: allQuiet, timeout: maxTimeout, retry: 1 })
+        .then(function (arr) {
+          if (!Array.isArray(arr) || arr.length !== list.length) { BATCH_OK = false; PERF_LOG.saved -= list.length - 1; sendSingles_(list); return; }
+          arr.forEach(function (r, i) {
+            const it = list[i];
+            if (r && r.ok) { sessionCheck_(r.result); it.resolve(r.result); }
+            else it.reject(new Error((r && r.error) || 'Terjadi kesalahan di server.'));
+          });
+        })
+        .catch(function (err) {
+          if (/tidak dikenal|batch/i.test(String(err && err.message))) { BATCH_OK = false; PERF_LOG.saved -= list.length - 1; sendSingles_(list); return; }
+          list.forEach(function (it) { it.reject(err); });
+        });
+    }
+
+    /* V76: "warm hit" — daftar yang baru saja di-prefetch (<= 45 dtk) dipakai langsung tanpa panggilan server. Cache dibuang pada
+       setiap tulis (rcClear_), jadi data tidak pernah basi setelah perubahan oleh pengguna ini. */
+    const WARM_FN = { getPatients: 1, getPublicationSummaryByPatient: 1, getScheduleSummaryByPatient: 1, getPackageSummaryByPatient: 1 };
+    const WARM_TTL = 45000;
     function callServer(functionName, payload, opts) {
       opts = opts || {};
       if (!READ_FN.test(functionName) || opts.noDedupe) return callServerRaw_(functionName, payload, opts);
+      if (WARM_FN[functionName] && !opts.fresh) {
+        const wh = RC.map.get(rcKey_(functionName, payload));
+        if (wh && (Date.now() - wh.at) < WARM_TTL) { PERF_LOG.warmHits++; PERF_LOG.saved++; return Promise.resolve(cloneRes_(wh.res)); }
+      }
       const key = RC.epoch + '|' + functionName + '|' + JSON.stringify(payload || {});
       const hit = INFLIGHT.get(key);
       if (hit) { PERF_LOG.saved++; return hit.then(cloneRes_); }
-      const pr = callServerRaw_(functionName, payload, opts);
+      const canBatch = functionName !== 'batch' && !opts.noBatch && !NO_BATCH_FN[functionName] && autoBatchOn_() && payload && payload.token;
+      const pr = canBatch ? enqueueBatch_(functionName, payload, opts) : callServerRaw_(functionName, payload, opts);
       INFLIGHT.set(key, pr);
       const done = function () { if (INFLIGHT.get(key) === pr) INFLIGHT.delete(key); };
       pr.then(done, done);
@@ -250,7 +311,6 @@
 
     /** V75: prefetch BERKELOMPOK — beberapa daftar dalam SATU permintaan (satu eksekusi server). Mundur otomatis ke panggilan satuan
         bila backend lama (V74) belum punya rute batch. */
-    let BATCH_OK = true;
     function rcPrefetchBatch_(tasks) {
       const todo = tasks.filter(function (t) { const h = RC.map.get(rcKey_(t[0], t[1])); return !h || (Date.now() - h.at) >= RC.ttl - 30000; });
       if (todo.length === 0) return Promise.resolve(false);
@@ -287,6 +347,17 @@
         const st = STATE.pagination.pubSummary;
         tasks.push(['getPublicationSummaryByPatient', { token: STATE.token, page: st.page, limit: st.limit, search: st.search }]);
       }
+      // V76: Jadwal & Paket Terapi (Owner/Admin) ikut diprefetch; urutan kunci payload SAMA dengan yang dipakai tampilannya (kunci cache)
+      if (u.activeRole === 'owner' || u.activeRole === 'admin') {
+        if (ids.indexOf('schedules') !== -1 && STATE.activeTab !== 'schedules') {
+          const sa = STATE.pagination.apptSummary;
+          tasks.push(['getScheduleSummaryByPatient', { token: STATE.token, page: sa.page, limit: sa.limit, search: sa.search, scope: STATE.apptScope || 'all' }]);
+        }
+        if (ids.indexOf('billing') !== -1 && STATE.activeTab !== 'billing') {
+          const pk = STATE.pagination.pkgSummary;
+          tasks.push(['getPackageSummaryByPatient', { token: STATE.token, page: pk.page, limit: pk.limit, search: pk.search, scope: STATE.pkgScope || 'all' }]);
+        }
+      }
       return tasks;
     }
     function schedulePrefetch_() {
@@ -302,7 +373,7 @@
         }
         const list = prefetchTasks_().filter(function (x) { const h = RC.map.get(rcKey_(x[0], x[1])); return !h || (Date.now() - h.at) >= RC.ttl - 30000; });
         if (list.length === 0) return;
-        rcPrefetchBatch_(list.slice(0, 4)).then(function () { STATE._pfTimer = setTimeout(step, 900); });
+        rcPrefetchBatch_(list.slice(0, BATCH_MAX)).then(function () { STATE._pfTimer = setTimeout(step, 900); });
       };
       STATE._pfTimer = setTimeout(step, 1800);
     }
@@ -346,6 +417,20 @@
     window.addEventListener('offline', function () { syncOnlineBanner_(); showToast('Tidak ada koneksi internet. Perubahan belum tersimpan.', 'error'); });
     window.addEventListener('online', function () { syncOnlineBanner_(); showToast('Koneksi kembali tersambung.', 'success'); });
     syncOnlineBanner_();
+
+    /* V76 (gas-scale-turbo, warmup lapis 2): bangunkan instans Apps Script SEBELUM pengguna menekan sesuatu.
+       Saat tab kembali terlihat setelah diam > 4 menit (HP dibuka kembali), kirim "ping" murah (tanpa baca sheet) agar cold start
+       terjadi di latar belakang, bukan pada aksi pertama. Tidak dikirim saat offline, hemat data, atau 2G. */
+    const IDLE = { last: Date.now() };
+    function markActive_() { IDLE.last = Date.now(); }
+    ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) { window.addEventListener(ev, markActive_, { passive: true }); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) return;
+      const idleMs = Date.now() - IDLE.last; markActive_();
+      const conn = (typeof navigator !== 'undefined' && navigator.connection) || {};
+      if (idleMs < 240000 || !STATE.token || navigator.onLine === false || conn.saveData || /(^|-)2g$/.test(String(conn.effectiveType || ''))) return;
+      callServerRaw_('ping', {}, { quiet: true, retry: 0, timeout: 20000 }).catch(function () {});
+    });
 
     /** Argumen string aman untuk atribut onclick="fn(${jsq(x)})" (nama berisi tanda petik tidak lagi merusak tombol). */
     function jsq(v) { return escapeHtml(JSON.stringify(String(v === null || v === undefined ? '' : v))); }
@@ -614,27 +699,14 @@
 
     function getStatusBadge(status) {
       const s = String(status || '').toLowerCase();
-      const map = {
-        active: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-        paid: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-        completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-        published: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-        final: 'bg-sky-50 text-sky-700 border-sky-200',
-        scheduled: 'bg-sky-50 text-sky-700 border-sky-200',
-        partially_paid: 'bg-amber-50 text-amber-700 border-amber-200',
-        'partially paid': 'bg-amber-50 text-amber-700 border-amber-200',
-        submitted: 'bg-amber-50 text-amber-700 border-amber-200',
-        pending_activation: 'bg-amber-50 text-amber-700 border-amber-200',
-        draft: 'bg-slate-100 text-slate-700 border-slate-200',
-        unpaid: 'bg-rose-50 text-rose-700 border-rose-200',
-        no_show: 'bg-rose-50 text-rose-700 border-rose-200',
-        inactive: 'bg-rose-50 text-rose-700 border-rose-200',
-        deleted: 'bg-slate-200 text-slate-600 border-slate-300',
-        cancelled: 'bg-slate-100 text-slate-500 border-slate-200',
-        revision_requested: 'bg-orange-50 text-orange-700 border-orange-200'
-      };
-      const cls = map[s] || 'bg-slate-100 text-slate-700 border-slate-200';
-      return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${cls}">${escapeHtml(status)}</span>`;
+      const tone = {
+        active: 'ok', paid: 'ok', completed: 'ok', published: 'ok',
+        final: 'info', scheduled: 'info',
+        partially_paid: 'warn', 'partially paid': 'warn', submitted: 'warn', pending_activation: 'warn', revision_requested: 'warn',
+        unpaid: 'err', no_show: 'err', inactive: 'err',
+        draft: 'neutral', deleted: 'neutral', cancelled: 'neutral'
+      }[s] || 'neutral';
+      return `<span class="rtc-chip rtc-chip-${tone}">${escapeHtml(String(status || '').replace(/_/g, ' '))}</span>`;
     }
 
     /**
@@ -972,6 +1044,11 @@
     }
 
     const MAX_BOTTOM_ITEMS = 5;
+    /* V76: label pendek untuk navigasi bawah HP agar tidak terpotong ("Pasien & ..." pada review iOS/Android). Menu desktop memakai label penuh. */
+    const NAV_SHORT = { 'Pasien & Wali': 'Pasien', 'Paket Terapi': 'Paket', 'Portal Wali': 'Wali', 'Tim & Audit': 'Tim', 'Fee & Tarif': 'Fee',
+      'Status Laporan': 'Laporan', 'Jadwal Sesi': 'Jadwal', 'Pasien & RM': 'Pasien', 'Beranda Anak': 'Beranda', 'Jadwal Terapi': 'Jadwal',
+      'Laporan Terapi': 'Laporan', 'Paket & Tagihan': 'Tagihan' };
+    function navShort_(label) { return NAV_SHORT[label] || label; }
     function topNavClass(active) {
       return 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 whitespace-nowrap transition ' +
         (active ? 'nav-pill-active' : 'text-slate-600 hover:bg-slate-200/60');
@@ -1008,8 +1085,8 @@
       const activeItem = navItems.find(n => n.id === STATE.activeTab) || navItems[0];
       const todayLabel = new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
       const roleBtn = hasMultiRole
-        ? `<button onclick="openRoleSwitchModal()" class="rtc-role" title="Ganti Konteks Peran" aria-label="Ganti peran, saat ini ${escapeHtml(user.activeRole)}"><span>${escapeHtml(user.activeRole.toUpperCase())}</span><i data-lucide="repeat" class="w-3 h-3"></i></button>`
-        : `<span class="rtc-role">${escapeHtml(user.activeRole.toUpperCase())}</span>`;
+        ? `<button onclick="openRoleSwitchModal()" class="rtc-role rtc-only-desktop" title="Ganti Konteks Peran" aria-label="Ganti peran, saat ini ${escapeHtml(user.activeRole)}"><span>${escapeHtml(user.activeRole.toUpperCase())}</span><i data-lucide="repeat" class="w-3 h-3"></i></button><button onclick="openRoleSwitchModal()" class="rtc-iconbtn rtc-only-mobile" title="Ganti Konteks Peran" aria-label="Ganti peran, saat ini ${escapeHtml(user.activeRole)}"><i data-lucide="repeat" class="w-[18px] h-[18px]"></i></button>`
+        : `<span class="rtc-role rtc-only-desktop">${escapeHtml(user.activeRole.toUpperCase())}</span>`;
       const logoImg = `<img src="${escapeHtml(APP_CONFIG.logoUrl)}" alt="" onerror="this.style.display='none'" />`;
 
       document.getElementById('app-root').innerHTML = `
@@ -1028,7 +1105,7 @@
             <div class="rtc-side-foot">
               <div class="rtc-side-user"><span class="rtc-avatar" aria-hidden="true">${escapeHtml(initials)}</span><div class="min-w-0"><b>${escapeHtml(user.displayName)}</b><small>${escapeHtml(user.activeRole.toUpperCase())}</small></div></div>
               <button onclick="openChangePasswordModal()" class="rtc-side-link"><i data-lucide="key-round" class="w-4 h-4"></i><span>Ubah Kata Sandi</span></button>
-              <button onclick="logout()" class="rtc-side-link"><i data-lucide="log-out" class="w-4 h-4"></i><span>Keluar</span></button>
+              <button onclick="logout()" class="rtc-side-link danger"><i data-lucide="log-out" class="w-4 h-4"></i><span>Keluar</span></button>
             </div>
           </aside>
 
@@ -1037,14 +1114,13 @@
               <div class="rtc-container rtc-top-inner">
                 <div class="flex items-center gap-2.5 min-w-0">
                   <span class="rtc-logo-chip rtc-only-mobile">${logoImg}</span>
-                  <div class="rtc-hello rtc-only-mobile"><b>Halo, ${escapeHtml(firstName)}</b><small>${escapeHtml(APP_CONFIG.appName)} · ${escapeHtml(user.activeRole.toUpperCase())}</small></div>
+                  <div class="rtc-hello rtc-only-mobile"><small>${escapeHtml(APP_CONFIG.appName)} · ${escapeHtml(user.activeRole.toUpperCase())}</small><b>Halo, ${escapeHtml(firstName)}</b></div>
                   <div class="rtc-only-desktop min-w-0"><h1 id="rtc-page-title" class="rtc-page-title">${escapeHtml(activeItem.label)}</h1><div class="rtc-page-sub">${escapeHtml(todayLabel)}</div></div>
                 </div>
-                <div class="flex items-center gap-1.5 shrink-0">
+                <div class="flex items-center gap-1 shrink-0">
                   ${roleBtn}
-                  <button onclick="refreshCurrentView()" class="rtc-iconbtn" title="Muat ulang data" aria-label="Muat ulang data"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
-                  <button onclick="openChangePasswordModal()" class="rtc-iconbtn rtc-only-mobile" title="Ubah Kata Sandi" aria-label="Ubah kata sandi"><i data-lucide="key-round" class="w-4 h-4"></i></button>
-                  <button onclick="logout()" class="rtc-iconbtn danger rtc-only-mobile" title="Keluar" aria-label="Keluar"><i data-lucide="log-out" class="w-4 h-4"></i></button>
+                  <button onclick="refreshCurrentView()" class="rtc-iconbtn rtc-only-desktop" title="Muat ulang data" aria-label="Muat ulang data"><i data-lucide="refresh-cw" class="w-[18px] h-[18px]"></i></button>
+                  <button onclick="openAccountMenu()" class="rtc-iconbtn rtc-avatar-btn" title="Akun" aria-label="Menu akun ${escapeHtml(user.displayName)}" aria-haspopup="dialog"><span class="rtc-avatar" aria-hidden="true">${escapeHtml(initials)}</span></button>
                 </div>
               </div>
               <div class="hidden md:block rtc-tabs">
@@ -1064,7 +1140,7 @@
             <div id="mobile-nav-track" class="flex items-stretch gap-1">
               ${bottomItems.map(item => `
                 <button id="mob-nav-${item.id}" data-nav="${item.id}" onclick="navigateTab('${item.id}')" class="${botNavClass(STATE.activeTab === item.id)}" ${STATE.activeTab === item.id ? 'aria-current="page"' : ''}>
-                  <i data-lucide="${item.icon}" class="w-5 h-5 shrink-0"></i><span>${escapeHtml(item.label)}</span>
+                  <i data-lucide="${item.icon}" class="w-5 h-5 shrink-0"></i><span>${escapeHtml(navShort_(item.label))}</span>
                 </button>`).join('')}
               ${needMore ? `
                 <button id="mob-nav-more" onclick="openMoreMenu()" class="${botNavClass(moreActive)}" aria-haspopup="dialog">
@@ -1102,6 +1178,21 @@
             <button onclick="closeModal(); navigateTab('${i.id}')" class="flex items-center gap-3 px-4 py-3 rounded-xl border ${STATE.activeTab === i.id ? 'border-sky-300 bg-sky-50 text-sky-800' : 'border-slate-200 bg-white text-slate-800'} text-sm font-semibold text-left">
               <i data-lucide="${i.icon}" class="w-5 h-5 shrink-0"></i><span>${escapeHtml(i.label)}</span>
             </button>`).join('')}
+        </div>`);
+    }
+
+    /** V76: menu akun (HP & desktop) — memindahkan Ubah Sandi / Muat Ulang / Keluar dari header yang sempit (temuan review: "Halo, Li..." terpotong). */
+    function openAccountMenu() {
+      const u = STATE.user; if (!u) return;
+      const multi = Array.isArray(u.availableRoles) && u.availableRoles.length > 1;
+      const initials = String(u.displayName || '?').trim().split(/\s+/).slice(0, 2).map(w => w.charAt(0).toUpperCase()).join('') || '?';
+      openModal('Akun', `
+        <div class="rtc-acct-head"><span class="rtc-avatar" aria-hidden="true">${escapeHtml(initials)}</span><div class="min-w-0"><b>${escapeHtml(u.displayName)}</b><small>${escapeHtml(String(u.activeRole).toUpperCase())}</small></div></div>
+        <div class="space-y-1">
+          ${multi ? `<button onclick="closeModal(); openRoleSwitchModal()" class="rtc-acct-item"><i data-lucide="repeat" class="w-5 h-5"></i><span>Ganti Peran</span></button>` : ''}
+          <button onclick="closeModal(); refreshCurrentView()" class="rtc-acct-item"><i data-lucide="refresh-cw" class="w-5 h-5"></i><span>Muat Ulang Data</span></button>
+          <button onclick="closeModal(); openChangePasswordModal()" class="rtc-acct-item"><i data-lucide="key-round" class="w-5 h-5"></i><span>Ubah Kata Sandi</span></button>
+          <button onclick="closeModal(); logout()" class="rtc-acct-item danger"><i data-lucide="log-out" class="w-5 h-5"></i><span>Keluar</span></button>
         </div>`);
     }
 
@@ -1359,10 +1450,10 @@
       }
 
       const kpiStyles = [
-        { bg: '#d9f1f8', fg: '#0a6c8c', icon: 'users' },
-        { bg: '#d6f5ec', fg: '#0f766e', icon: 'calendar-check' },
-        { bg: '#fdecc8', fg: '#a15c07', icon: 'clipboard-check' },
-        { bg: '#dcf5e1', fg: '#15803d', icon: 'wallet' }
+        { bg: '#e8edf3', fg: '#0f172a', icon: 'users' },
+        { bg: '#d1fae5', fg: '#047857', icon: 'calendar-check' },
+        { bg: '#fef3c7', fg: '#b45309', icon: 'clipboard-check' },
+        { bg: '#e0f2fe', fg: '#0369a1', icon: 'wallet' }
       ];
       const metricsHtml = Array.isArray(d.metrics) ? d.metrics.map((m, idx) => {
         const st = kpiStyles[idx % kpiStyles.length];
