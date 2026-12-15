@@ -1,0 +1,68 @@
+/* ============================================================================
+ * RTC CARE — UI77 (revisi V77): sistem ukuran tombol proporsional, sidebar dapat disembunyikan,
+ * respons tanpa jeda. Hanya tampilan; tidak menyentuh data/enrollment.
+ * Aturan (ui-ux-pro-max): target sentuh >= 36/40/44 px + jarak antar-tombol, kontras, umpan balik tekan 120 ms,
+ * animasi hanya transform/opacity, hormati prefers-reduced-motion.
+ * ============================================================================ */
+
+/* ---------- 1. SISTEM UKURAN TOMBOL: 3 tingkat, konsisten di semua halaman ----------
+   SM  = aksi baris/sekunder (Edit, Hapus, Rincian, + Tautan)      py-0.5 / py-1
+   MD  = aksi standar (+ Tambah, Ekspor PDF, Simpan inline)         py-1.5 / py-2
+   LG  = aksi utama lebar penuh di formulir/modal (Simpan ...)      py-2.5 / py-3
+   Dasar tingkat dibaca dari kelas padding yang SUDAH dipakai tiap tombol, jadi tidak perlu mengubah ribuan baris HTML. */
+:root { --bh-sm: 32px; --bh-md: 38px; --bh-lg: 44px; --bf-sm: 12px; --bf-md: 12.5px; --bf-lg: 13.5px; --b-gap: 8px; }
+@media (max-width: 1023px), (pointer: coarse) { :root { --bh-sm: 36px; --bh-md: 40px; --bh-lg: 44px; } }
+
+html body :is(#main-content, #modal-panel, .rtc-confirm-panel) button[class*="px-"]:is([class~="py-0.5"], [class~="py-1"], [class~="py-1.5"], [class~="py-2"], [class~="py-2.5"], [class~="py-3"]):not(.rtc-iconbtn):not(.rtc-bnav-btn):not(.rtc-side-item):not(.rtc-acct-item):not([role="tab"]):not([class~="text-left"]):not([class~="rounded-full"]),
+html body :is(#main-content, #modal-panel, .rtc-confirm-panel) button[class~="w-full"]:is([class~="py-2"], [class~="py-2.5"], [class~="py-3"]):not([class~="text-left"]):not(.rtc-acct-item) {
+  line-height: 1.25; font-weight: 700; letter-spacing: 0; touch-action: manipulation;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .12s ease, box-shadow .15s ease;
+}
+/* SM */
+html body :is(#main-content, #modal-panel, .rtc-confirm-panel) button[class*="px-"]:is([class~="py-0.5"], [class~="py-1"]):not(.rtc-iconbtn):not([role="tab"]):not([class~="text-left"]):not([class~="rounded-full"]) {
+  min-height: var(--bh-sm); font-size: var(--bf-sm); border-radius: 8px; min-width: 52px;
+}
+/* MD */
+html body :is(#main-content, #modal-panel, .rtc-confirm-panel) button[class*="px-"]:is([class~="py-1.5"], [class~="py-2"]):not(.rtc-iconbtn):not([role="tab"]):not([class~="text-left"]):not([class~="rounded-full"]):not([class~="w-full"]) {
+  min-height: var(--bh-md); font-size: var(--bf-md); border-radius: 8px;
+}
+/* LG (lebar penuh & py-2.5/py-3) */
+html body :is(#main-content, #modal-panel, .rtc-confirm-panel) button:is([class~="py-2.5"], [class~="py-3"]):not(.rtc-iconbtn):not([role="tab"]):not([class~="text-left"]):not([class~="rounded-full"]),
+html body :is(#main-content, #modal-panel, .rtc-confirm-panel) button[class~="w-full"]:is([class~="py-2"]):not([class~="text-left"]) {
+  min-height: var(--bh-lg); font-size: var(--bf-lg); border-radius: 10px;
+}
+/* kolom pilihan (select) & isian ringkas di bilah alat sejajar tinggi dengan tombol MD di sebelahnya */
+html body :is(#main-content, #modal-panel) select:not([multiple])[class*="py-1"], html body :is(#main-content, #modal-panel) select:not([multiple])[class*="py-1.5"] { min-height: var(--bh-md); font-size: var(--bf-md); border-radius: 8px; }
+html body :is(#main-content, #modal-panel) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="date"]):not([type="time"]):not([type="month"])[class~="py-1.5"] { min-height: var(--bh-md); }
+/* ikon di dalam tombol: ukuran seragam per tingkat */
+html body :is(#main-content, #modal-panel) button[class*="px-"]:is([class~="py-0.5"], [class~="py-1"]) svg { width: 14px; height: 14px; }
+html body :is(#main-content, #modal-panel) button[class*="px-"]:is([class~="py-1.5"], [class~="py-2"]) svg { width: 15px; height: 15px; }
+/* umpan balik tekan (0 ms terasa, 120 ms animasi) */
+html body :is(#main-content, #modal-panel, .rtc-confirm-panel) button:active:not(:disabled) { transform: scale(.97); }
+/* jarak antar-tombol dalam grup aksi: tidak berhimpitan (>= 8px) */
+html body :is(#main-content, #modal-panel) .rtc-act-row, html body :is(#main-content, #modal-panel) .flex.items-center.justify-end { gap: var(--b-gap); }
+
+/* ---------- 2. SIDEBAR: sembunyikan / tampilkan (CSS murni, tanpa render ulang) ---------- */
+.rtc-side-toggle .ic-show { display: none; }
+html.rtc-side-hidden .rtc-side-toggle .ic-show { display: block; }
+html.rtc-side-hidden .rtc-side-toggle .ic-hide { display: none; }
+.rtc-side-x { margin-left: auto; flex: none; }
+.rtc-side-brand { align-items: center; }
+@media (min-width: 1024px) {
+  html.rtc-side-hidden .rtc-side { display: none !important; }
+  /* sidebar tersembunyi = konten memakai ruang tambahan */
+  html.rtc-side-hidden .rtc-container { max-width: min(96rem, 97vw); }
+  html.rtc-side-hidden #main-content { max-width: 1560px; }
+  .rtc-side-toggle { margin-left: -6px; }
+}
+@media (max-width: 1023px) { .rtc-side-toggle, .rtc-side-x { display: none !important; } }
+
+/* ---------- 3. RESPONS TANPA JEDA ---------- */
+/* isi lama meredup (bukan kosong) sampai data tiba; skeleton baru muncul >90 ms */
+#main-content.rtc-pending { opacity: .55; pointer-events: none; transition: opacity .12s ease; }
+#main-content { transition: opacity .12s ease; }
+/* tombol navigasi: umpan balik seketika */
+.rtc-side-item:active, .rtc-bnav-btn:active, .rtc-nav-pill:active { transform: scale(.97); }
+.rtc-side-item, .rtc-bnav-btn, .rtc-side-link, .rtc-iconbtn { transition: background-color .12s ease, color .12s ease, transform .12s ease; }
+/* konten di luar layar tidak dihitung ulang saat menu berpindah */
+@supports (content-visibility: auto) { #main-content .saas-card:not(:first-child) { content-visibility: auto; contain-intrinsic-size: auto 220px; } }

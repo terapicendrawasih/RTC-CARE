@@ -5,16 +5,31 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#f8fafc" />
   <meta name="color-scheme" content="light" />
+  <!-- PWA (V77): manifest, ikon, dan meta khusus iOS/Android -->
+  <script>try{if(localStorage.getItem("rtc_side_hidden")==="1")document.documentElement.classList.add("rtc-side-hidden")}catch(e){}</script>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/logo-favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-192.png" />
+  <link rel="apple-touch-icon" href="icons/logo-apple-180.png" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="RTC CARE" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="application-name" content="RTC CARE" />
+  <meta name="format-detection" content="telephone=no" />
   <title>RTC CARE — Sistem Manajemen Klinik Terapi</title>
   <!-- Preconnect: hanya font (ikon kini inline, tanpa CDN) -->
   <link rel="preconnect" href="https://script.google.com" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=V76" />
-  <link rel="stylesheet" href="css/theme76.css?v=V76" />
-  <script src="js/config.js?v=V76"></script>
-  <script src="js/icons.js?v=V76"></script>
+  <link rel="stylesheet" href="css/style.css?v=V77.3" />
+  <link rel="stylesheet" href="css/theme76.css?v=V77.3" />
+  <link rel="stylesheet" href="css/pwa.css?v=V77.3" />
+  <link rel="stylesheet" href="css/ui77.css?v=V77.3" />
+  <script src="js/config.js?v=V77.3"></script>
+  <script src="js/icons.js?v=V77.3"></script>
+  <script src="js/pwa.js?v=V77.3"></script>
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -39,6 +54,6 @@
   <!-- ROOT APP CONTAINER -->
   <div id="app-root" class="flex-1 flex flex-col"></div>
 
-  <script src="js/app.js?v=V76" defer></script>
+  <script src="js/app.js?v=V77.3" defer></script>
 </body>
 </html>

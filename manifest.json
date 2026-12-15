@@ -1,0 +1,20 @@
+{
+  "name": "RTC CARE — Sistem Manajemen Klinik Terapi",
+  "short_name": "RTC CARE",
+  "description": "Aplikasi klinik terapi RTC: pasien, jadwal, paket terapi, rekam klinis, dan tagihan.",
+  "lang": "id",
+  "dir": "ltr",
+  "start_url": "./?source=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#f8fafc",
+  "categories": ["health", "medical", "business"],
+  "prefer_related_applications": false,
+  "icons": [
+    { "src": "./icons/logo-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/logo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/logo-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

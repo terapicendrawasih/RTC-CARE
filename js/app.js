@@ -877,6 +877,7 @@
                 <button type="button" onclick="switchAuthMode('login')" class="w-full py-2 text-xs font-semibold text-slate-500">Kembali ke Login</button>
               </form>
             `}
+            ${(window.RTC_PWA && RTC_PWA.loginLinkHtml()) || ''}
           </div>
         </div>
       `;
@@ -1091,10 +1092,11 @@
 
       document.getElementById('app-root').innerHTML = `
         <div class="rtc-app">
-          <aside class="rtc-side" aria-label="Menu utama">
+          <aside class="rtc-side" id="rtc-side" aria-label="Menu utama">
             <div class="rtc-side-brand">
               <span class="rtc-logo-chip">${logoImg}</span>
               <div><b>${escapeHtml(APP_CONFIG.appName)}</b><small>Klinik Terapi</small></div>
+              <button type="button" onclick="toggleSidebar()" class="rtc-iconbtn rtc-side-x" aria-label="Sembunyikan menu samping" title="Sembunyikan menu (Ctrl+B)"><i data-lucide="panel-left-close" class="w-5 h-5"></i></button>
             </div>
             <nav class="rtc-side-nav" aria-label="Navigasi utama">
               ${navItems.map(item => `
@@ -1104,6 +1106,7 @@
             </nav>
             <div class="rtc-side-foot">
               <div class="rtc-side-user"><span class="rtc-avatar" aria-hidden="true">${escapeHtml(initials)}</span><div class="min-w-0"><b>${escapeHtml(user.displayName)}</b><small>${escapeHtml(user.activeRole.toUpperCase())}</small></div></div>
+              ${(window.RTC_PWA && RTC_PWA.sideLinkHtml()) || ''}
               <button onclick="openChangePasswordModal()" class="rtc-side-link"><i data-lucide="key-round" class="w-4 h-4"></i><span>Ubah Kata Sandi</span></button>
               <button onclick="logout()" class="rtc-side-link danger"><i data-lucide="log-out" class="w-4 h-4"></i><span>Keluar</span></button>
             </div>
@@ -1113,12 +1116,14 @@
             <header class="rtc-top">
               <div class="rtc-container rtc-top-inner">
                 <div class="flex items-center gap-2.5 min-w-0">
+                  <button type="button" onclick="toggleSidebar()" class="rtc-iconbtn rtc-only-desktop rtc-side-toggle" aria-controls="rtc-side" aria-expanded="true" aria-label="Sembunyikan menu samping" title="Sembunyikan/tampilkan menu (Ctrl+B)"><i data-lucide="panel-left-close" class="w-5 h-5 ic-hide"></i><i data-lucide="panel-left-open" class="w-5 h-5 ic-show"></i></button>
                   <span class="rtc-logo-chip rtc-only-mobile">${logoImg}</span>
                   <div class="rtc-hello rtc-only-mobile"><small>${escapeHtml(APP_CONFIG.appName)} · ${escapeHtml(user.activeRole.toUpperCase())}</small><b>Halo, ${escapeHtml(firstName)}</b></div>
                   <div class="rtc-only-desktop min-w-0"><h1 id="rtc-page-title" class="rtc-page-title">${escapeHtml(activeItem.label)}</h1><div class="rtc-page-sub">${escapeHtml(todayLabel)}</div></div>
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
                   ${roleBtn}
+                  ${(window.RTC_PWA && RTC_PWA.installBtnHtml('hdr')) || ''}
                   <button onclick="refreshCurrentView()" class="rtc-iconbtn rtc-only-desktop" title="Muat ulang data" aria-label="Muat ulang data"><i data-lucide="refresh-cw" class="w-[18px] h-[18px]"></i></button>
                   <button onclick="openAccountMenu()" class="rtc-iconbtn rtc-avatar-btn" title="Akun" aria-label="Menu akun ${escapeHtml(user.displayName)}" aria-haspopup="dialog"><span class="rtc-avatar" aria-hidden="true">${escapeHtml(initials)}</span></button>
                 </div>
@@ -1191,6 +1196,7 @@
         <div class="space-y-1">
           ${multi ? `<button onclick="closeModal(); openRoleSwitchModal()" class="rtc-acct-item"><i data-lucide="repeat" class="w-5 h-5"></i><span>Ganti Peran</span></button>` : ''}
           <button onclick="closeModal(); refreshCurrentView()" class="rtc-acct-item"><i data-lucide="refresh-cw" class="w-5 h-5"></i><span>Muat Ulang Data</span></button>
+          ${(window.RTC_PWA && RTC_PWA.accountItemHtml()) || ''}
           <button onclick="closeModal(); openChangePasswordModal()" class="rtc-acct-item"><i data-lucide="key-round" class="w-5 h-5"></i><span>Ubah Kata Sandi</span></button>
           <button onclick="closeModal(); logout()" class="rtc-acct-item danger"><i data-lucide="log-out" class="w-5 h-5"></i><span>Keluar</span></button>
         </div>`);
@@ -1202,6 +1208,64 @@
       renderActiveTabContent();
       showToast('Memuat ulang data...', 'info');
     }
+
+    /** V77: sidebar dapat disembunyikan/ditampilkan. Murni CSS (kelas pada <html>), tanpa render ulang & tanpa panggilan server =>
+        seketika. Status diingat di perangkat (bukan data pasien). Tidak menyentuh data klinis. */
+    const SIDE_KEY = 'rtc_side_hidden';
+    function applySidebar_(hidden) {
+      document.documentElement.classList.toggle('rtc-side-hidden', !!hidden);
+      document.querySelectorAll('.rtc-side-toggle').forEach(function (b) {
+        const t = hidden ? 'Tampilkan menu samping' : 'Sembunyikan menu samping';
+        b.setAttribute('aria-expanded', hidden ? 'false' : 'true'); b.setAttribute('aria-label', t);
+      });
+    }
+    function toggleSidebar(force) {
+      const hidden = typeof force === 'boolean' ? force : !document.documentElement.classList.contains('rtc-side-hidden');
+      applySidebar_(hidden);
+      try { window.localStorage.setItem(SIDE_KEY, hidden ? '1' : '0'); } catch (e) {}
+      // tampil kembali: pudar-masuk 160 ms (hanya opacity/transform, tidak memicu tata letak); dilewati bila reduced-motion
+      try {
+        const side = document.getElementById('rtc-side');
+        const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!hidden && side && side.animate && !calm) side.animate([{ opacity: 0, transform: 'translateX(-14px)' }, { opacity: 1, transform: 'none' }], { duration: 160, easing: 'ease-out' });
+      } catch (e) {}
+      try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+    }
+    (function wireSidebarKeys() {
+      document.addEventListener('keydown', function (e) {
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'b' || e.key === 'B')) {
+          const t = e.target; if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+          if (!document.querySelector('.rtc-side-toggle') || window.innerWidth < 1024) return;
+          e.preventDefault(); toggleSidebar();
+        }
+      });
+      try { applySidebar_(window.localStorage.getItem(SIDE_KEY) === '1'); } catch (e) {}
+    })();
+
+    /** V77: PREFETCH NIAT (gas-scale-turbo2 §4.4). Saat kursor/jari menyentuh menu, data menu itu diambil SEKARANG (100-300 ms
+        sebelum klik selesai). Memakai kunci cache yang sama dengan tampilan, jadi klik berikutnya memakai warm-hit (0 panggilan). */
+    const _intentAt = {};
+    function prefetchIntent_(tabId) {
+      const u = STATE.user; if (!u || !STATE.token || tabId === STATE.activeTab) return;
+      if (Date.now() - (_intentAt[tabId] || 0) < 15000) return;
+      const conn = (typeof navigator !== 'undefined' && navigator.connection) || {};
+      if (conn.saveData || /(^|-)2g$/.test(String(conn.effectiveType || '')) || navigator.onLine === false) return;
+      const all = prefetchTasks_();
+      const map = { patients: 'getPatients', supervision: 'getPublicationSummaryByPatient', schedules: 'getScheduleSummaryByPatient', billing: 'getPackageSummaryByPatient' };
+      const fn = map[tabId]; if (!fn) return;
+      const todo = all.filter(function (t) { return t[0] === fn; });
+      if (!todo.length) return;
+      _intentAt[tabId] = Date.now();
+      rcPrefetchBatch_(todo);
+    }
+    (function wireIntentPrefetch() {
+      ['pointerover', 'touchstart', 'focusin'].forEach(function (ev) {
+        document.addEventListener(ev, function (e) {
+          const b = e.target && e.target.closest && e.target.closest('[data-nav]');
+          if (b) prefetchIntent_(b.getAttribute('data-nav'));
+        }, { passive: true });
+      });
+    })();
 
     function syncViewportAdaptation() {
       const w = window.innerWidth || document.documentElement.clientWidth || 390;
@@ -1296,7 +1360,18 @@
       const sKey = snapKey_();
       const snapHtml = snapGet_(sKey);
       if (snapHtml) { container.innerHTML = snapHtml; container.classList.add('rtc-snap'); refreshIcons(); }
-      else { container.classList.remove('rtc-snap'); container.innerHTML = renderSkeleton(); }
+      else {
+        container.classList.remove('rtc-snap');
+        // V77: tanpa kedip kosong. Isi lama diredupkan; skeleton baru muncul bila data belum tiba setelah 90 ms (data dari cache = 0 ms).
+        if (!container.firstElementChild || container.querySelector('.animate-pulse')) { container.innerHTML = renderSkeleton(); }
+        else {
+          container.classList.add('rtc-pending');
+          clearTimeout(STATE._skelTimer);
+          STATE._skelTimer = setTimeout(function () {
+            if (container.classList.contains('rtc-pending') && !staleSeq('tab', myRender) && tabAtStart === STATE.activeTab) { container.classList.remove('rtc-pending'); container.innerHTML = renderSkeleton(); }
+          }, 90);
+        }
+      }
       syncViewportAdaptation();
 
       try {
@@ -1313,7 +1388,7 @@
         }
       } catch (err) {
         if (staleSeq('tab', myRender) || tabAtStart !== STATE.activeTab) return;
-        container.classList.remove('rtc-snap');
+        container.classList.remove('rtc-snap', 'rtc-pending'); clearTimeout(STATE._skelTimer);
         container.innerHTML = `
           <div class="saas-card p-6 text-center space-y-3">
             <p class="text-sm font-semibold text-rose-700">Gagal memuat halaman</p>
@@ -1322,7 +1397,7 @@
           </div>`;
       }
       if (staleSeq('tab', myRender) || tabAtStart !== STATE.activeTab) return;
-      container.classList.remove('rtc-snap');
+      container.classList.remove('rtc-snap', 'rtc-pending'); clearTimeout(STATE._skelTimer);
       refreshIcons();
       makeTablesResponsive(container);
       if (epochAtStart === RC.epoch && sKey === snapKey_() && !container.querySelector('.animate-pulse')) snapSave_(sKey, container.innerHTML);
