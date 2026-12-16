@@ -7,6 +7,7 @@
       appName: (window.RTC_CONFIG && window.RTC_CONFIG.appName) || 'RTC CARE',
       appVersion: (window.RTC_CONFIG && window.RTC_CONFIG.appVersion) || '',
       logoUrl: (window.RTC_CONFIG && window.RTC_CONFIG.logoUrl) || '',
+      logoLoginUrl: (window.RTC_CONFIG && (window.RTC_CONFIG.logoLoginUrl || window.RTC_CONFIG.logoUrl)) || '',
       gasUrl: (window.RTC_CONFIG && window.RTC_CONFIG.GAS_URL) || '',
       sessionKey: 'rtc_care_session_token'
     };
@@ -394,6 +395,7 @@
       rcClear_();
       if (STATE._expiring || !STATE.token) return;
       STATE._expiring = true;
+      if (window.RTC_AVATAR) RTC_AVATAR.reset(false);
       Store.remove(APP_CONFIG.sessionKey);
       STATE.token = ''; STATE.user = null; STATE.prefetch = null; STATE.activeTab = 'dashboard';
       closeModal();
@@ -781,7 +783,7 @@
           <div class="w-full max-w-md saas-card p-6 sm:p-8 animate-fade">
             <!-- Brand Header -->
             <div class="flex flex-col items-center text-center mb-6">
-              <img src="${escapeHtml(APP_CONFIG.logoUrl)}" alt="Logo RTC CARE" class="h-20 w-auto max-w-[220px] object-contain mb-3" onerror="this.style.display='none'" />
+              <img src="${escapeHtml(APP_CONFIG.logoLoginUrl)}" alt="Logo Home Therapy Cendrawasih" width="106" height="90" class="h-24 w-auto max-w-[240px] object-contain mb-3" onerror="this.style.display='none'" />
               <h1 class="text-2xl font-extrabold tracking-[0.12em] text-slate-900 uppercase">${escapeHtml(APP_CONFIG.appName)}</h1>
             </div>
 
@@ -990,6 +992,7 @@
     // Logout wajib tanpa location.reload() (Aturan 10)
     async function logout() {
       const tok = STATE.token;
+      if (window.RTC_AVATAR) RTC_AVATAR.reset(true);   // keluar eksplisit: hapus salinan foto di perangkat ini
       Store.remove(APP_CONFIG.sessionKey);
       STATE.token = '';
       STATE.user = null;
@@ -1105,7 +1108,7 @@
                 </button>`).join('')}
             </nav>
             <div class="rtc-side-foot">
-              <div class="rtc-side-user"><span class="rtc-avatar" aria-hidden="true">${escapeHtml(initials)}</span><div class="min-w-0"><b>${escapeHtml(user.displayName)}</b><small>${escapeHtml(user.activeRole.toUpperCase())}</small></div></div>
+              <div class="rtc-side-user"><button type="button" class="rtc-av-edit" onclick="openAvatarEditor_()" aria-label="Ubah foto profil" title="Ubah foto profil">${avSpan_(initials)}<span class="rtc-av-cam" aria-hidden="true"><i data-lucide="camera" class="w-3 h-3"></i></span></button><div class="min-w-0"><b>${escapeHtml(user.displayName)}</b><small>${escapeHtml(user.activeRole.toUpperCase())}</small></div></div>
               ${(window.RTC_PWA && RTC_PWA.sideLinkHtml()) || ''}
               <button onclick="openChangePasswordModal()" class="rtc-side-link"><i data-lucide="key-round" class="w-4 h-4"></i><span>Ubah Kata Sandi</span></button>
               <button onclick="logout()" class="rtc-side-link danger"><i data-lucide="log-out" class="w-4 h-4"></i><span>Keluar</span></button>
@@ -1125,7 +1128,7 @@
                   ${roleBtn}
                   ${(window.RTC_PWA && RTC_PWA.installBtnHtml('hdr')) || ''}
                   <button onclick="refreshCurrentView()" class="rtc-iconbtn rtc-only-desktop" title="Muat ulang data" aria-label="Muat ulang data"><i data-lucide="refresh-cw" class="w-[18px] h-[18px]"></i></button>
-                  <button onclick="openAccountMenu()" class="rtc-iconbtn rtc-avatar-btn" title="Akun" aria-label="Menu akun ${escapeHtml(user.displayName)}" aria-haspopup="dialog"><span class="rtc-avatar" aria-hidden="true">${escapeHtml(initials)}</span></button>
+                  <button onclick="openAccountMenu()" class="rtc-iconbtn rtc-avatar-btn" title="Akun" aria-label="Menu akun ${escapeHtml(user.displayName)}" aria-haspopup="dialog">${avSpan_(initials)}</button>
                 </div>
               </div>
               <div class="hidden md:block rtc-tabs">
@@ -1159,6 +1162,7 @@
       refreshIcons();
       renderActiveTabContent();
       schedulePrefetch_();
+      if (window.RTC_AVATAR) RTC_AVATAR.load();   // V77: foto profil (tampil dari cache perangkat, disegarkan senyap)
     }
 
     function updateNavActive() {
@@ -1187,14 +1191,18 @@
     }
 
     /** V76: menu akun (HP & desktop) — memindahkan Ubah Sandi / Muat Ulang / Keluar dari header yang sempit (temuan review: "Halo, Li..." terpotong). */
+    function avSpan_(ini) { return (window.RTC_AVATAR ? RTC_AVATAR.span(ini) : '<span class="rtc-avatar" aria-hidden="true">' + escapeHtml(ini) + '</span>'); }
+    function avList_(userId, name) { return (window.RTC_AVATAR ? RTC_AVATAR.listSpan(userId, name) : ''); }
+    function openAvatarEditor_() { if (window.RTC_AVATAR) RTC_AVATAR.open(); }
     function openAccountMenu() {
       const u = STATE.user; if (!u) return;
       const multi = Array.isArray(u.availableRoles) && u.availableRoles.length > 1;
       const initials = String(u.displayName || '?').trim().split(/\s+/).slice(0, 2).map(w => w.charAt(0).toUpperCase()).join('') || '?';
       openModal('Akun', `
-        <div class="rtc-acct-head"><span class="rtc-avatar" aria-hidden="true">${escapeHtml(initials)}</span><div class="min-w-0"><b>${escapeHtml(u.displayName)}</b><small>${escapeHtml(String(u.activeRole).toUpperCase())}</small></div></div>
+        <div class="rtc-acct-head"><button type="button" class="rtc-av-edit rtc-av-edit-lg" onclick="closeModal(); openAvatarEditor_()" aria-label="Ubah foto profil" title="Ubah foto profil">${avSpan_(initials)}<span class="rtc-av-cam" aria-hidden="true"><i data-lucide="camera" class="w-3.5 h-3.5"></i></span></button><div class="min-w-0"><b>${escapeHtml(u.displayName)}</b><small>${escapeHtml(String(u.activeRole).toUpperCase())}</small></div></div>
         <div class="space-y-1">
           ${multi ? `<button onclick="closeModal(); openRoleSwitchModal()" class="rtc-acct-item"><i data-lucide="repeat" class="w-5 h-5"></i><span>Ganti Peran</span></button>` : ''}
+          <button onclick="closeModal(); openAvatarEditor_()" class="rtc-acct-item"><i data-lucide="image-plus" class="w-5 h-5"></i><span>Ubah Foto Profil</span></button>
           <button onclick="closeModal(); refreshCurrentView()" class="rtc-acct-item"><i data-lucide="refresh-cw" class="w-5 h-5"></i><span>Muat Ulang Data</span></button>
           ${(window.RTC_PWA && RTC_PWA.accountItemHtml()) || ''}
           <button onclick="closeModal(); openChangePasswordModal()" class="rtc-acct-item"><i data-lucide="key-round" class="w-5 h-5"></i><span>Ubah Kata Sandi</span></button>
@@ -2731,7 +2739,9 @@
             return `
               <div class="saas-card p-4 space-y-3">
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
-                  <div>
+                  <div class="flex items-start gap-3 min-w-0">
+                    ${avList_(ga.user_id, ga.full_name)}
+                    <div class="min-w-0">
                     <div class="flex flex-wrap items-center gap-2">
                       <h3 class="text-sm font-bold text-slate-900">${escapeHtml(ga.full_name || '-')}</h3>
                       <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold rtc-preserve-text">${formatMultilineHtml(ga.relationship_note || 'Orang Tua')}</span>
@@ -2739,6 +2749,7 @@
                     </div>
                     <div class="text-xs text-slate-500 mt-1">
                       Email: <strong>${escapeHtml(ga.email || '-')}</strong> • HP/WA: <strong>${escapeHtml(ga.phone || '-')}</strong>
+                    </div>
                     </div>
                   </div>
                   <div class="flex flex-wrap items-center gap-1.5">
@@ -2778,6 +2789,7 @@
         }, 400));
       }
       refreshIcons();
+      if (window.RTC_AVATAR) RTC_AVATAR.hydrateList(container);   // V77: foto/avatar akun wali (miniatur, 1 panggilan)
     }
 
     function changeGuardianPage(p) {
@@ -6904,7 +6916,9 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
             const isEmpInactive = String(emp.status).toLowerCase() === 'inactive' || !emp.is_employee_active;
             return `
               <div class="saas-card p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${isEmpInactive ? 'opacity-75 bg-slate-50/70' : ''}">
-                <div>
+                <div class="flex items-start gap-3 min-w-0">
+                  ${avList_(emp.user_id, emp.full_name)}
+                  <div class="min-w-0">
                   <div class="flex flex-wrap items-center gap-2">
                     <span class="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100">${escapeHtml(emp.employee_code)}</span>
                     <span class="text-sm font-bold text-slate-900">${escapeHtml(emp.full_name)}</span>
@@ -6912,6 +6926,7 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
                   </div>
                   <div class="text-xs text-slate-500 mt-1">
                     ${escapeHtml(emp.email)}${emp.phone ? ' • ' + escapeHtml(emp.phone) : ''} • Peran: <strong>${escapeHtml(emp.roles.join(', '))}</strong> • Jabatan: <strong>${escapeHtml(emp.position || '-')}</strong> • Layanan Aktif: <strong>${escapeHtml(emp.active_service_name)}</strong>
+                  </div>
                   </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -6948,6 +6963,7 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
 
         ${auditHtml}
       `;
+      if (window.RTC_AVATAR) RTC_AVATAR.hydrateList(container);   // V77: foto/avatar pegawai (miniatur, 1 panggilan)
 
       const wireSearch = (id, st, key) => {
         const el = document.getElementById(id);

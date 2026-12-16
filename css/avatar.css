@@ -1,0 +1,45 @@
+/* RTC CARE V77 — foto profil: tampil di header/sidebar/menu Akun + jendela ubah foto */
+.rtc-avatar { position: relative; overflow: hidden; }
+.rtc-avatar.has-img { background: #e2e8f0; }
+.rtc-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 50%; -webkit-user-drag: none; user-select: none; }
+.rtc-av-edit { position: relative; display: inline-flex; flex: none; border-radius: 50%; padding: 0; -webkit-tap-highlight-color: transparent; transition: transform .12s ease, box-shadow .15s ease; }
+.rtc-av-edit:hover { box-shadow: 0 0 0 3px rgba(5,150,105,.2); }
+.rtc-av-edit:active { transform: scale(.94); }
+.rtc-av-cam { position: absolute; right: -3px; bottom: -3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 1px solid #cbd5e1; color: #0f172a; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(15,23,42,.18); }
+.rtc-av-edit-lg .rtc-avatar { width: 56px; height: 56px; font-size: 18px; }
+.rtc-av-edit-lg .rtc-av-cam { width: 24px; height: 24px; }
+
+.rtc-avm { display: grid; gap: 12px; }
+.rtc-avm-lead { font-size: 13px; line-height: 1.5; color: var(--slate, #64748b); text-align: center; }
+.rtc-avm-stage { position: relative; width: min(100%, 260px); aspect-ratio: 1; margin: 0 auto; border-radius: 16px; overflow: hidden; background: #0f172a; touch-action: none; }
+.rtc-avm-stage canvas { width: 100%; height: 100%; display: block; cursor: grab; outline-offset: 3px; touch-action: none; }
+.rtc-avm-stage canvas:active { cursor: grabbing; }
+.rtc-avm-mask { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 50%, transparent 0, transparent calc(50% - 1px), rgba(255,255,255,.95) calc(50% - 1px), rgba(255,255,255,.95) 50%, rgba(15,23,42,.55) 50%); }
+.rtc-avm-zoom { display: flex; align-items: center; gap: 10px; width: min(100%, 260px); margin: 0 auto; color: var(--slate, #64748b); }
+.rtc-avm-zoom input[type=range] { flex: 1; min-height: 44px; accent-color: var(--sage-deep, #059669); }
+.rtc-avm-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rtc-avm-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--bh-lg, 44px); border: 1px solid var(--line, #e2e8f0); border-radius: 10px; background: #fff; color: var(--navy, #0f172a); font-weight: 700; font-size: 13.5px; transition: background .15s ease, transform .12s ease; }
+.rtc-avm-btn:hover { background: #f8fafc; }
+.rtc-avm-btn:active { transform: scale(.97); }
+.rtc-avm-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.rtc-avm-err { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; border-radius: 10px; padding: 9px 11px; font-size: 12.5px; font-weight: 600; }
+.rtc-avm-hint { font-size: 11.5px; color: var(--slate, #64748b); text-align: center; }
+.rtc-avm-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.rtc-avm-go { display: flex; gap: 8px; margin-left: auto; }
+.rtc-avm-del { display: inline-flex; align-items: center; gap: 6px; min-height: var(--bh-md, 40px); padding: 0 10px; border-radius: 10px; color: #b91c1c; font-weight: 700; font-size: 13px; }
+.rtc-avm-del:hover { background: #fef2f2; }
+.rtc-avm-cancel, .rtc-avm-save { min-height: var(--bh-lg, 44px); padding: 0 18px; border-radius: 10px; font-weight: 700; font-size: 13.5px; transition: background .15s ease, transform .12s ease, opacity .15s ease; }
+.rtc-avm-cancel { color: var(--slate, #64748b); }
+.rtc-avm-cancel:hover { background: #f1f5f9; }
+.rtc-avm-save { background: var(--navy, #0f172a); color: #fff; }
+.rtc-avm-save:hover:not(:disabled) { background: #020617; }
+.rtc-avm-save:active:not(:disabled) { transform: scale(.97); }
+.rtc-avm-save:disabled { opacity: .4; cursor: not-allowed; }
+@media (max-width: 420px) { .rtc-avm-go { width: 100%; } .rtc-avm-go > * { flex: 1; } }
+
+/* ===== V77.5: avatar pada baris daftar (Tim & Audit, Portal Wali) ===== */
+.rtc-avatar-list { width: 44px; height: 44px; font-size: 14px; flex: none; background: #0f172a; box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--line, #e2e8f0); }
+.rtc-avatar-list[data-c="1"] { background: #047857; } .rtc-avatar-list[data-c="2"] { background: #1d4ed8; }
+.rtc-avatar-list[data-c="3"] { background: #b45309; } .rtc-avatar-list[data-c="4"] { background: #7c3aed; } .rtc-avatar-list[data-c="5"] { background: #be123c; }
+.rtc-avatar-list.has-img { background: #e2e8f0; }
+@media (max-width: 640px) { .rtc-avatar-list { width: 40px; height: 40px; font-size: 13px; } }

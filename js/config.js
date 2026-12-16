@@ -8,5 +8,7 @@ window.RTC_CONFIG = {
   appName: 'RTC CARE',
   appVersion: 'V77',
   AUTO_BATCH: true, // V76: set false untuk mematikan penggabungan panggilan baca (rollback darurat)
-  logoUrl: 'https://drive.google.com/thumbnail?id=143EhJBTkWPV1sjh7VEIAtzO3qaR3lM6g&sz=w160'
+  // V77: logo disimpan di repo (tidak lagi bergantung pada Google Drive): tampil instan, tetap muncul saat offline, tidak terkena batas kuota Drive.
+  logoUrl: 'icons/logo-mark-160.png',        // header & sidebar
+  logoLoginUrl: 'icons/logo-mark-320.png'   // halaman login
 };

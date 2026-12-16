@@ -8,3 +8,5 @@
 Backend (Kode.gs V76) TIDAK berubah dan tidak perlu di-deploy ulang.
 
 Catatan revisi: berkas yang berubah memakai nomor cache `?v=V77.2` sehingga HP/komputer yang sudah memasang V77 otomatis mengambil versi baru (muncul banner "Versi baru siap" -> Muat ulang).
+
+V77.4: foto profil membutuhkan `Kode.gs` V77 (paste ke Apps Script lalu Deploy versi baru). Lihat PANDUAN_PWA_V77.md bagian K.
