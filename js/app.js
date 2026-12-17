@@ -396,7 +396,7 @@
       if (STATE._expiring || !STATE.token) return;
       STATE._expiring = true;
       if (window.RTC_AVATAR) RTC_AVATAR.reset(false);
-      Store.remove(APP_CONFIG.sessionKey);
+      Store.remove(APP_CONFIG.sessionKey); bootSnapClear_();
       STATE.token = ''; STATE.user = null; STATE.prefetch = null; STATE.activeTab = 'dashboard';
       closeModal();
       renderLoginPage();
@@ -716,9 +716,58 @@
      * INISIALISASI & AUTENTIKASI (DUAL PORTAL: PEGAWAI vs ORANG TUA/WALI)
      * ========================================================================
      */
+    /* V77.6: BOOT INSTAN. Snapshot kecil (profil sesi + katalog layanan/ruang/paket; TANPA data pasien) disimpan di perangkat.
+       Saat aplikasi dibuka, tampilan utama langsung dirender dari snapshot (0 menunggu server), lalu sesi diverifikasi di latar.
+       Bila sesi ternyata tidak valid, callServer() otomatis mengembalikan ke halaman masuk. */
+    const BOOT_KEY = 'rtc_boot_v1';
+    function tokFp_(t) { t = String(t || ''); return t.length > 20 ? t.slice(-20) : t; }
+    function bootSnapSave_() {
+      try {
+        if (!STATE.token || !STATE.user) return;
+        Store.set(BOOT_KEY, JSON.stringify({ f: tokFp_(STATE.token), u: STATE.user, c: STATE.catalogs, at: Date.now() }));
+      } catch (e) {}
+    }
+    function bootSnapClear_() { try { Store.remove(BOOT_KEY); } catch (e) {} }
+    function bootSnapLoad_() {
+      try {
+        const raw = Store.get(BOOT_KEY);
+        if (!raw) return null;
+        const snap = JSON.parse(raw);
+        if (!snap || snap.f !== tokFp_(STATE.token) || !snap.u || !snap.u.activeRole || !snap.u.displayName) return null;
+        if (Date.now() - (snap.at || 0) > 14 * 86400000) return null;
+        return snap;
+      } catch (e) { return null; }
+    }
+
     async function initApp() {
       if (!STATE.token) {
+        bootSnapClear_();
         renderLoginPage();
+        return;
+      }
+      const snap = bootSnapLoad_();
+      if (snap) {
+        const t0 = STATE.token;
+        STATE.user = snap.u;
+        if (snap.c) STATE.catalogs = snap.c;
+        const dash = callServer('getDashboardSummary', { token: t0 }).catch(() => null);
+        const verify = callServer('getBootstrapData', { token: t0 }).catch(() => null);
+        STATE.prefetch = { token: t0, at: Date.now(), dashboard: dash };
+        if (STATE.user.activeRole === 'owner') {
+          STATE.prefetch.cash = callServer('getOwnerCashFlow', { token: t0, range: String(new Date().getFullYear()) }).catch(() => null);
+        }
+        renderMainShell();   // langsung tampil, tanpa menunggu server
+        verify.then(res => {
+          if (STATE.token !== t0) return;
+          if (res && res.success && res.data && res.data.user) {
+            const before = JSON.stringify([STATE.user.activeRole, STATE.user.availableRoles, STATE.user.displayName]);
+            STATE.user = res.data.user;
+            if (res.data.catalogs) STATE.catalogs = res.data.catalogs;
+            bootSnapSave_();
+            if (before !== JSON.stringify([STATE.user.activeRole, STATE.user.availableRoles, STATE.user.displayName])) renderMainShell();
+          }
+          // sesi tidak valid ditangani otomatis oleh callServer (handleSessionExpired); galat jaringan: tetap di aplikasi
+        });
         return;
       }
       renderLoadingScreen('Memverifikasi sesi aman RTC CARE...');
@@ -735,12 +784,12 @@
           }
           renderMainShell();
         } else {
-          Store.remove(APP_CONFIG.sessionKey);
+          Store.remove(APP_CONFIG.sessionKey); bootSnapClear_();
           STATE.token = '';
           renderLoginPage();
         }
       } catch (e) {
-        Store.remove(APP_CONFIG.sessionKey);
+        Store.remove(APP_CONFIG.sessionKey); bootSnapClear_();
         STATE.token = '';
         renderLoginPage();
       }
@@ -993,7 +1042,7 @@
     async function logout() {
       const tok = STATE.token;
       if (window.RTC_AVATAR) RTC_AVATAR.reset(true);   // keluar eksplisit: hapus salinan foto di perangkat ini
-      Store.remove(APP_CONFIG.sessionKey);
+      Store.remove(APP_CONFIG.sessionKey); bootSnapClear_();
       STATE.token = '';
       STATE.user = null;
       STATE.activeTab = 'dashboard';
@@ -1064,6 +1113,7 @@
 
     function renderMainShell() {
       const user = STATE.user;
+      bootSnapSave_();
       const navItems = getNavItemsForRole(user.activeRole);
       if (!navItems.some(n => n.id === STATE.activeTab)) {
         STATE.activeTab = navItems[0].id;
@@ -1436,53 +1486,41 @@
         await renderOwnerDashboard_(container, d, cashPromise);
         return;
       } else if ((d.role === 'admin' || d.role === 'terapis') && Array.isArray(d.todayAppointments)) {
+        const assignedRows_ = (d.assignedPatients || []).map(item => `
+          <button type="button" onclick="openClinicalDrawerModal(${jsq(item.enrollment_id)}, ${jsq(item.patient_name)}, ${jsq(item.service_code)})" class="rtc-prow" aria-label="Rekam klinis ${escapeHtml(item.patient_name)}">
+            <span class="min-w-0 flex-1">
+              <span class="block text-sm font-bold text-slate-900 leading-snug rtc-clamp2">${escapeHtml(item.patient_name)}</span>
+              <span class="block text-[11px] text-slate-500 truncate"><span class="font-mono">${escapeHtml(item.rm_number)}</span> • <span class="font-semibold text-sky-700">${escapeHtml(item.service_code)}</span> ${escapeHtml(item.service_name)}</span>
+            </span>
+            <span class="text-[11px] font-semibold text-sky-700 shrink-0">Rekam Klinis</span>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 shrink-0"></i>
+          </button>`);
         const assignedListHtml = (d.role === 'terapis' && Array.isArray(d.assignedPatients)) ? `
-          <div class="saas-card p-3 sm:p-4 mt-3">
-            <div class="flex items-center justify-between mb-3">
-              <h2 class="text-sm font-bold text-slate-900">Pasien Tanggung Jawab & Rekam Klinis</h2>
-              <button onclick="navigateTab('patients')" class="text-xs font-semibold text-sky-600">Buka Pasien & RM →</button>
+          <div class="saas-card mt-3 overflow-hidden">
+            <div class="flex items-center justify-between px-3 py-2.5 border-b border-slate-100">
+              <h2 class="text-xs font-bold text-slate-900">Pasien Tanggung Jawab & Rekam Klinis</h2>
+              <button onclick="navigateTab('patients')" class="text-[11px] font-semibold text-sky-600">Pasien & RM →</button>
             </div>
-            <div class="space-y-2.5">
-              ${d.assignedPatients.length === 0
-                ? '<p class="text-xs text-slate-400 py-3">Belum ada penugasan enrollment aktif untuk akun terapis ini.</p>'
-                : d.assignedPatients.map(item => `
-                  <div class="p-3 rounded-xl border border-slate-100 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div>
-                      <div class="text-xs font-bold text-slate-900">
-                        <span class="font-mono text-[11px] text-slate-500 mr-1">${escapeHtml(item.rm_number)}</span>
-                        ${escapeHtml(item.patient_name)}
-                      </div>
-                      <div class="text-[11px] text-slate-500 mt-0.5">
-                        <span class="font-semibold text-sky-700">${escapeHtml(item.service_code)}</span> • ${escapeHtml(item.service_name)}
-                      </div>
-                    </div>
-                    <button onclick="openClinicalDrawerModal(${jsq(item.enrollment_id)}, ${jsq(item.patient_name)}, ${jsq(item.service_code)})"
-                      class="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-semibold rounded-lg self-start sm:self-auto">
-                      Rekam Klinis
-                    </button>
-                  </div>
-                `).join('')}
-            </div>
+            ${assignedRows_.length === 0 ? '<p class="text-xs text-slate-400 p-3">Belum ada penugasan enrollment aktif untuk akun terapis ini.</p>' : `<div class="rtc-plist">${cappedRowsHtml_(assignedRows_, 5)}</div>`}
           </div>
         ` : '';
 
+        const todayRows_ = d.todayAppointments.map(a => `
+          <div class="rtc-prow" style="cursor:default">
+            <span class="rtc-time"><span>${escapeHtml(a.start_time)}</span><i>${escapeHtml(a.end_time)}</i></span>
+            <span class="min-w-0 flex-1">
+              <span class="block text-sm font-bold text-slate-900 leading-snug rtc-clamp2">${escapeHtml(a.patient_name)}</span>
+              <span class="block text-[11px] text-slate-500 truncate">${escapeHtml(a.service_code)} • ${escapeHtml(a.room_name)}${d.role === 'admin' ? ' • ' + escapeHtml(a.scheduled_therapist_name) : ''}</span>
+            </span>
+            ${getStatusBadge(a.status)}
+          </div>`);
         extraSection = `
-          <div class="saas-card p-3 sm:p-4 mt-3">
-            <div class="flex items-center justify-between mb-3">
-              <h2 class="text-sm font-bold text-slate-900">Jadwal Terapi Hari Ini</h2>
-              <button onclick="navigateTab('schedules')" class="text-xs font-semibold text-sky-600">Kelola Jadwal →</button>
+          <div class="saas-card mt-3 overflow-hidden">
+            <div class="flex items-center justify-between px-3 py-2.5 border-b border-slate-100">
+              <h2 class="text-xs font-bold text-slate-900">Jadwal Terapi Hari Ini</h2>
+              <button onclick="navigateTab('schedules')" class="text-[11px] font-semibold text-sky-600">Kelola Jadwal →</button>
             </div>
-            <div class="space-y-2.5">
-              ${d.todayAppointments.length === 0 ? '<p class="text-xs text-slate-400 py-3">Tidak ada jadwal terapi hari ini.</p>' : d.todayAppointments.map(a => `
-                <div class="p-3 rounded-xl border border-slate-100 bg-slate-50/60 flex items-center justify-between gap-2">
-                  <div>
-                    <div class="text-xs font-bold text-slate-900">${escapeHtml(a.start_time)} - ${escapeHtml(a.end_time)} • ${escapeHtml(a.patient_name)}</div>
-                    <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(a.service_code)} • Ruang ${escapeHtml(a.room_name)} • Terapis: ${escapeHtml(a.scheduled_therapist_name)}</div>
-                  </div>
-                  ${getStatusBadge(a.status)}
-                </div>
-              `).join('')}
-            </div>
+            ${todayRows_.length === 0 ? '<p class="text-xs text-slate-400 p-3">Tidak ada jadwal terapi hari ini.</p>' : `<div class="rtc-plist">${cappedRowsHtml_(todayRows_, 5)}</div>`}
           </div>
           ${assignedListHtml}
         `;
@@ -2324,7 +2362,7 @@
             STATE.pagination.patients.search = e.target.value;
             STATE.pagination.patients.page = 1;
             await renderPatientsView(container);
-          }, 400));
+          }, 170));
         }
         refreshIcons();
         restore();
@@ -2471,7 +2509,7 @@
         <form onsubmit="handleHandoverSubmit(event, '${enrollmentId}')" class="space-y-3">
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Pilih Terapis Utama (${escapeHtml(serviceCode)}) *</label>
-            <select id="ho-therapist" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200">
+            <select id="ho-therapist" required data-live-search="Ketik nama terapis untuk mencari..." class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200">
               <option value="">-- Pilih Terapis --</option>
               ${options}
             </select>
@@ -2661,6 +2699,72 @@
     }
 
     
+    // ===== V77.6: Portal Wali ringkas (daftar dulu, detail & aksi setelah diketuk — seperti menu Pasien) =====
+    function guardianStatusChip_(ga) {
+      return ga.account_status === 'active'
+        ? '<span class="rtc-chip rtc-chip-ok">Aktif</span>'
+        : (ga.account_status === 'pending_activation'
+          ? '<span class="rtc-chip rtc-chip-warn">Menunggu aktivasi</span>'
+          : '<span class="rtc-chip rtc-chip-neutral">Belum ada login</span>');
+    }
+    function guardianRowHtml_(ga, i) {
+      const kids = Array.isArray(ga.children_enrollments) ? ga.children_enrollments : [];
+      const kidNames = kids.map(k => String(k.patient_name || '').trim()).filter(Boolean);
+      const svcs = [];
+      kids.forEach(k => (k.enrollments || []).forEach(en => { const c = String(en.service_code || '').trim(); if (c && svcs.indexOf(c) === -1) svcs.push(c); }));
+      const svcChips = svcs.map(c => `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-semibold">${escapeHtml(c)}</span>`).join('');
+      return `
+        <button type="button" onclick="openGuardianDetail(${i})" class="rtc-prow" aria-label="Buka detail wali ${escapeHtml(ga.full_name || '')}">
+          ${avList_(ga.user_id, ga.full_name)}
+          <span class="min-w-0 flex-1">
+            <span class="block text-sm font-bold text-slate-900 leading-snug rtc-clamp2">${escapeHtml(ga.full_name || '-')}</span>
+            <span class="block text-[11px] text-slate-500 truncate">${kidNames.length ? 'Anak: ' + escapeHtml(kidNames.join(', ')) : 'Belum ada anak terhubung'}</span>
+            <span class="flex flex-wrap items-center gap-1 mt-1">${guardianStatusChip_(ga)}${svcChips}</span>
+          </span>
+          <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 shrink-0"></i>
+        </button>`;
+    }
+    function openGuardianDetail(i) {
+      const ga = (STATE.latestGuardianAccounts || [])[i];
+      if (!ga) return;
+      const role = STATE.user.activeRole;
+      const kids = Array.isArray(ga.children_enrollments) ? ga.children_enrollments : [];
+      const childBlocks = kids.length > 0 ? kids.map(ce => {
+        const tags = (ce.enrollments || []).map(en =>
+          `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200 text-[11px] font-semibold">${escapeHtml(en.service_code)} • ${escapeHtml(en.service_name)} (${escapeHtml(en.primary_therapist_name || 'Belum Ditentukan')})</span>`
+        ).join(' ');
+        return `<div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70 space-y-1.5">
+          <div class="text-xs font-bold text-slate-800">${escapeHtml(ce.patient_name)} <span class="font-mono text-[11px] text-slate-500">(${escapeHtml(ce.rm_number)})</span></div>
+          <div class="flex flex-wrap gap-1.5">${tags || '<span class="text-[11px] text-slate-400">Belum ada enrollment layanan aktif.</span>'}</div>
+        </div>`;
+      }).join('') : '<div class="text-xs text-slate-400">Belum ada data anak / enrollment yang terhubung.</div>';
+      openModal('Detail Wali', `
+        <div class="space-y-3">
+          <div class="flex items-center gap-3">
+            ${avList_(ga.user_id, ga.full_name)}
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-slate-900">${escapeHtml(ga.full_name || '-')}</div>
+              <div class="flex flex-wrap items-center gap-1.5 mt-0.5">${guardianStatusChip_(ga)}<span class="text-[11px] text-slate-500 rtc-preserve-text">${formatMultilineHtml(ga.relationship_note || 'Orang Tua')}</span></div>
+            </div>
+          </div>
+          <div class="text-xs text-slate-600 space-y-0.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
+            <div>Email: <strong class="break-all">${escapeHtml(ga.email || '-')}</strong></div>
+            <div>HP/WA: <strong>${escapeHtml(ga.phone || '-')}</strong></div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="openResetGuardianPasswordModal(${jsq(ga.guardian_id)}, ${jsq(ga.user_id)})" class="px-2.5 py-2 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold">Reset Password</button>
+            ${role === 'owner' ? `<button onclick="closeModal(); handleDeleteGuardianAccount(${jsq(ga.guardian_id)}, ${jsq(ga.user_id)}, ${jsq(ga.full_name)})" class="px-2.5 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold">Hapus Akun</button>` : ''}
+          </div>
+          <div class="space-y-2">
+            <div class="text-[11px] font-semibold text-slate-400 uppercase">Anak & Layanan Terdaftar (Enrollment)</div>
+            ${childBlocks}
+          </div>
+        </div>`);
+      refreshIcons();
+      const mb = document.getElementById('modal-body');
+      if (window.RTC_AVATAR && mb) RTC_AVATAR.hydrateList(mb);
+    }
+
     async function renderGuardianPortalView(container) {
       const role = STATE.user.activeRole;
       if (role !== 'owner' && role !== 'admin') {
@@ -2703,76 +2807,12 @@
           </div>
         </div>
 
-        <div class="space-y-3">
-          ${rows.length === 0 ? `
-            <div class="saas-card p-8 text-center">
-              <p class="text-sm font-semibold text-slate-700">Belum ada akun portal wali ditemukan</p>
-              <p class="text-xs text-slate-400 mt-1">Data wali dapat ditambahkan saat pendaftaran pasien atau melalui tombol Edit Pasien.</p>
-            </div>
-          ` : rows.map(ga => {
-            const statusLabel = ga.account_status === 'active'
-              ? '<span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">AKTIF</span>'
-              : (ga.account_status === 'pending_activation'
-                ? '<span class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold">MENUNGGU AKTIVASI</span>'
-                : '<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold">BELUM ADA LOGIN</span>');
-
-            const childBlocks = Array.isArray(ga.children_enrollments) && ga.children_enrollments.length > 0
-              ? ga.children_enrollments.map(ce => {
-                  const enrollTags = (ce.enrollments || []).map(en =>
-                    `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200 text-[11px] font-semibold">
-                      ${escapeHtml(en.service_code)} • ${escapeHtml(en.service_name)} (${escapeHtml(en.primary_therapist_name || 'Belum Ditentukan')})
-                    </span>`
-                  ).join(' ');
-                  return `
-                    <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70 space-y-1.5">
-                      <div class="text-xs font-bold text-slate-800">
-                        ${escapeHtml(ce.patient_name)} <span class="font-mono text-[11px] text-slate-500">(${escapeHtml(ce.rm_number)})</span>
-                      </div>
-                      <div class="flex flex-wrap gap-1.5">
-                        ${enrollTags || '<span class="text-[11px] text-slate-400">Belum ada enrollment layanan aktif.</span>'}
-                      </div>
-                    </div>
-                  `;
-                }).join('')
-              : '<div class="text-xs text-slate-400">Belum ada data anak / enrollment yang terhubung.</div>';
-
-            return `
-              <div class="saas-card p-4 space-y-3">
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
-                  <div class="flex items-start gap-3 min-w-0">
-                    ${avList_(ga.user_id, ga.full_name)}
-                    <div class="min-w-0">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <h3 class="text-sm font-bold text-slate-900">${escapeHtml(ga.full_name || '-')}</h3>
-                      <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold rtc-preserve-text">${formatMultilineHtml(ga.relationship_note || 'Orang Tua')}</span>
-                      ${statusLabel}
-                    </div>
-                    <div class="text-xs text-slate-500 mt-1">
-                      Email: <strong>${escapeHtml(ga.email || '-')}</strong> • HP/WA: <strong>${escapeHtml(ga.phone || '-')}</strong>
-                    </div>
-                    </div>
-                  </div>
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <button onclick="openResetGuardianPasswordModal(${jsq(ga.guardian_id)}, ${jsq(ga.user_id)})"
-                      class="px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-semibold">
-                      Reset Password
-                    </button>
-                    ${role === 'owner' ? `
-                      <button onclick="handleDeleteGuardianAccount(${jsq(ga.guardian_id)}, ${jsq(ga.user_id)}, ${jsq(ga.full_name)})"
-                        class="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold">
-                        Hapus Akun
-                      </button>
-                    ` : ''}
-                  </div>
-                </div>
-                <div class="space-y-2">
-                  <div class="text-[11px] font-semibold text-slate-400 uppercase">Anak & Layanan Terdaftar (Enrollment)</div>
-                  ${childBlocks}
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
+        ${rows.length === 0 ? `
+          <div class="saas-card p-8 text-center">
+            <p class="text-sm font-semibold text-slate-700">Belum ada akun portal wali ditemukan</p>
+            <p class="text-xs text-slate-400 mt-1">Data wali dapat ditambahkan saat pendaftaran pasien atau melalui tombol Edit Pasien.</p>
+          </div>
+        ` : `<div class="saas-card overflow-hidden rtc-plist">${rows.map((ga, i) => guardianRowHtml_(ga, i)).join('')}</div>`}
 
         ${renderPager(gPag, 'changeGuardianPage', 'akun wali')}
       `;
@@ -2786,7 +2826,7 @@
           const restore = snapshotFocus();
           await renderGuardianPortalView(container);
           restore();
-        }, 400));
+        }, 170));
       }
       refreshIcons();
       if (window.RTC_AVATAR) RTC_AVATAR.hydrateList(container);   // V77: foto/avatar akun wali (miniatur, 1 panggilan)
@@ -3461,6 +3501,11 @@
         const cn = s.clinical_note || null;
         const nVers = cn && Array.isArray(cn.versions) ? cn.versions : [];
         const latestNVer = nVers.length > 0 ? nVers[nVers.length - 1] : null;
+        // V77.6: Home Program disimpan pada versi ringkasan wali (parent_summary.versions) -> tampilkan juga di Rekam Klinis
+        const spObj_ = s.parent_summary || null;
+        const spVers_ = spObj_ && Array.isArray(spObj_.versions) ? spObj_.versions : [];
+        const homeLatest_ = spVers_.length > 0 ? String(spVers_[spVers_.length - 1].home_practice_tip || '').trim() : '';
+        const homeBlockHtml_ = (txt) => `<div class="mt-1 p-2 rounded-lg bg-sky-50/70 border border-sky-100"><strong class="text-sky-900">Home Program (Latihan di Rumah):</strong><div class="rtc-preserve-text mt-0.5">${txt ? formatMultilineHtml(txt) : '<span class="text-slate-400">Belum diisi</span>'}</div></div>`;
         const sPubs = Array.isArray(s.publications) ? s.publications : [];
         const latestPub = sPubs.length > 0 ? sPubs[sPubs.length - 1] : null;
 
@@ -3479,7 +3524,7 @@
         const noteVersionsHistoryHtml = nVers.length > 1 ? `
           <div class="mt-2 pt-2 border-t border-slate-200/80 space-y-1">
             <div class="text-[10px] font-bold text-slate-600">Riwayat Versi (${nVers.length})</div>
-            ${[...nVers].reverse().map(nv => `
+            ${nVers.map((nv, i_) => ({ nv, i_ })).reverse().map(({ nv, i_ }) => `
               <div class="p-2 rounded bg-white border border-slate-200 text-[11px] text-slate-600">
                 <div class="flex items-center justify-between text-[10px] text-slate-400 mb-0.5">
                   <span><strong>Versi v${escapeHtml(String(nv.version_number || ''))}</strong></span>
@@ -3488,6 +3533,7 @@
                 <div><strong>Aktivitas:</strong><div class="rtc-preserve-text mt-0.5">${formatMultilineHtml(nv.session_activity || '')}</div></div>
                 <div class="mt-0.5"><strong>Respons:</strong><div class="rtc-preserve-text mt-0.5">${formatMultilineHtml(nv.patient_response || '')}</div></div>
                 ${nv.clinical_observation ? `<div class="mt-0.5"><strong>Observasi:</strong> ${formatMultilineHtml(nv.clinical_observation)}</div>` : ''}
+                ${spVers_[i_] ? `<div class="mt-0.5"><strong>Home Program:</strong><div class="rtc-preserve-text mt-0.5">${formatMultilineHtml(String(spVers_[i_].home_practice_tip || '') || '-')}</div></div>` : ''}
               </div>
             `).join('')}
           </div>
@@ -3511,6 +3557,7 @@
               <div class="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-lg">
                 <div><strong>Aktivitas:</strong><div class="rtc-preserve-text mt-0.5">${formatMultilineHtml(latestNVer.session_activity)}</div></div>
                 <div class="mt-1"><strong>Respons:</strong><div class="rtc-preserve-text mt-0.5">${formatMultilineHtml(latestNVer.patient_response)}</div></div>
+                ${homeBlockHtml_(homeLatest_)}
                 ${latestNVer.clinical_observation ? `<div class="mt-1"><strong>Observasi:</strong> ${formatMultilineHtml(latestNVer.clinical_observation)}</div>` : ''}
                 ${noteVersionsHistoryHtml}
               </div>
@@ -4565,7 +4612,7 @@
         <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
           <div class="text-[11px] font-bold text-slate-800">Histori Catatan Sesi Sebelumnya (${nVers.length} versi tercatat — tidak ditimpa)</div>
           <div class="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-            ${[...nVers].reverse().map(v => `
+            ${nVers.map((v, i_) => ({ v, i_ })).reverse().map(({ v, i_ }) => `
               <div class="p-2 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-600">
                 <div class="flex items-center justify-between text-[10px] text-slate-400 mb-0.5">
                   <span><strong>Versi v${escapeHtml(String(v.version_number || ''))}</strong></span>
@@ -4574,6 +4621,7 @@
                 <div><strong>Aktivitas:</strong><div class="rtc-preserve-text mt-0.5">${formatMultilineHtml(v.session_activity || '')}</div></div>
                 <div class="mt-0.5"><strong>Respons:</strong><div class="rtc-preserve-text mt-0.5">${formatMultilineHtml(v.patient_response || '')}</div></div>
                 ${v.clinical_observation ? `<div class="mt-0.5"><strong>Observasi:</strong> ${formatMultilineHtml(v.clinical_observation)}</div>` : ''}
+                ${spVers[i_] ? `<div class="mt-0.5"><strong>Home Program:</strong><div class="rtc-preserve-text mt-0.5">${formatMultilineHtml(String(spVers[i_].home_practice_tip || '') || '-')}</div></div>` : ''}
               </div>
             `).join('')}
           </div>
@@ -4601,7 +4649,7 @@
           <div class="border-t border-slate-100 pt-3 space-y-2.5">
             <div class="text-xs font-bold text-sky-800">Ringkasan untuk Orang Tua / Wali & Persetujuan Supervisor</div>
             <textarea id="rev-cn-parent" rows="2" placeholder="Ringkasan sesi untuk Wali setelah revisi..." class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200">${escapeHtml(latestSpVer.summary_text || '')}</textarea>
-            <input type="text" id="rev-cn-home" placeholder="Rekomendasi latihan di rumah (Home Program)..." value="${escapeHtml(latestSpVer.home_practice_tip || '')}" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
+            <textarea id="rev-cn-home" rows="2" placeholder="Rekomendasi latihan di rumah (Home Program)..." class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200">${escapeHtml(latestSpVer.home_practice_tip || '')}</textarea>
             <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
               <input type="checkbox" id="rev-cn-submit-sup" checked /> Ajukan ke Supervisor untuk persetujuan sebelum diterbitkan ke user Wali
             </label>
@@ -4699,6 +4747,117 @@
     }
 
     /** Kartu jadwal ringkas (dipakai riwayat pasien Owner/Admin dan daftar Terapis/Wali). */
+    // ===== V78: komponen ringkas =====
+    function foldOpen_(key, icon, title, sub, defOpen) {
+      const st = STATE.fold || (STATE.fold = {});
+      const isOpen = st[key] === undefined ? !!defOpen : !!st[key];
+      return `<section class="rtc-fold saas-card mt-3 ${isOpen ? 'is-open' : ''}" data-fold="${escapeHtml(key)}">
+        <button type="button" class="rtc-prow rtc-fold-head" onclick="toggleFold('${escapeHtml(key)}')" aria-expanded="${isOpen ? 'true' : 'false'}">
+          <span class="rtc-avatar" aria-hidden="true"><i data-lucide="${icon}" class="w-4 h-4"></i></span>
+          <span class="min-w-0 flex-1">
+            <span class="block text-sm font-bold text-slate-900 leading-snug">${title}</span>
+            <span class="block text-[11px] text-slate-500 truncate">${sub || ''}</span>
+          </span>
+          <i data-lucide="chevron-down" class="rtc-fold-chev w-4 h-4 text-slate-400 shrink-0"></i>
+        </button>
+        <div class="rtc-fold-body">`;
+    }
+    function foldClose_() { return '</div></section>'; }
+    function toggleFold(key) {
+      STATE.fold = STATE.fold || {};
+      const el = document.querySelector('[data-fold="' + key + '"]');
+      if (!el) return;
+      const o = !el.classList.contains('is-open');
+      el.classList.toggle('is-open', o);
+      STATE.fold[key] = o;
+      const h = el.querySelector('.rtc-fold-head');
+      if (h) h.setAttribute('aria-expanded', o ? 'true' : 'false');
+    }
+    function toggleMoreRows(btn) {
+      const box = btn.parentNode;
+      const hidden = box.querySelectorAll('.rtc-more');
+      const showing = btn.getAttribute('data-open') === '1';
+      hidden.forEach(n => n.classList.toggle('hidden', showing));
+      btn.setAttribute('data-open', showing ? '0' : '1');
+      btn.textContent = showing ? btn.getAttribute('data-label') : 'Tampilkan lebih sedikit';
+    }
+    /** Menampilkan maks. `limit` baris; sisanya disembunyikan di balik tombol "Lihat semua". */
+    function cappedRowsHtml_(rowsHtml, limit) {
+      if (rowsHtml.length <= limit) return rowsHtml.join('');
+      const label = 'Lihat semua (' + rowsHtml.length + ')';
+      return rowsHtml.map((h, i) => i < limit ? h : h.replace(/^(\s*<[a-z]+ )/, '$1data-more="1" ').replace('class="', 'class="rtc-more hidden ')).join('')
+        + `<button type="button" class="rtc-morebtn" data-label="${label}" data-open="0" onclick="toggleMoreRows(this)">${label}</button>`;
+    }
+
+    function apptRowHtml_(a, role, showPatient, i) {
+      const title = showPatient ? (a.patient_name || '-') : fmtDateShort_(a.appointment_date);
+      const sub = (showPatient ? fmtDateShort_(a.appointment_date) + ' • ' : '') + (a.service_code || '') + (a.room_name ? ' • ' + a.room_name : '');
+      return `
+        <button type="button" onclick="openApptDetail(${i})" class="rtc-prow" aria-label="Detail jadwal ${escapeHtml(title)}">
+          <span class="rtc-time"><span>${escapeHtml(a.start_time)}</span><i>${escapeHtml(a.end_time)}</i></span>
+          <span class="min-w-0 flex-1">
+            <span class="block text-sm font-bold text-slate-900 leading-snug rtc-clamp2">${escapeHtml(title)}</span>
+            <span class="block text-[11px] text-slate-500 truncate">${escapeHtml(sub)}</span>
+            <span class="flex flex-wrap items-center gap-1 mt-1">${getStatusBadge(a.status)}${a.is_assessment ? '<span class="rtc-chip rtc-chip-warn">Asesmen</span>' : ''}${a.is_substitute ? '<span class="rtc-chip rtc-chip-info">Pengganti</span>' : ''}</span>
+          </span>
+          <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 shrink-0"></i>
+        </button>`;
+    }
+    function openApptDetail(i) {
+      const a = (STATE.latestAppts || [])[i];
+      if (!a) return;
+      const role = STATE.user.activeRole;
+      const canAct = (role === 'admin' || role === 'owner' || role === 'terapis') && a.status !== 'cancelled';
+      openModal('Detail Jadwal', `
+        <div class="space-y-3">
+          <div>
+            <div class="text-sm font-bold text-slate-900">${escapeHtml(a.patient_name || '-')} <span class="font-normal text-slate-400">(${escapeHtml(a.rm_number || '')})</span></div>
+            <div class="flex flex-wrap items-center gap-1 mt-1">${getStatusBadge(a.status)}${a.is_assessment ? '<span class="rtc-chip rtc-chip-warn">Asesmen</span>' : ''}${a.is_substitute ? '<span class="rtc-chip rtc-chip-info">Pengganti</span>' : ''}</div>
+          </div>
+          <div class="text-xs text-slate-600 space-y-0.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
+            <div>Tanggal: <strong>${escapeHtml(fmtDateShort_(a.appointment_date))}</strong> • ${escapeHtml(a.start_time)}–${escapeHtml(a.end_time)}</div>
+            <div>Layanan: <strong>${escapeHtml(a.service_code || '-')}</strong></div>
+            <div>Ruangan: <strong>${escapeHtml(a.room_name || '-')}</strong></div>
+            <div>Terapis: <strong>${escapeHtml(a.scheduled_therapist_name || '-')}</strong></div>
+          </div>
+          ${canAct ? (a.status !== 'completed' ? `
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="closeModal(); markAppointmentCompleted('${a.id}', ${a.is_assessment ? 'true' : 'false'})" class="px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">${a.is_assessment ? 'Asesmen Selesai' : 'Selesai (Hadir)'}</button>
+              <button onclick="openNoShowOrCancelModal('${a.id}', ${jsq(a.patient_name)})" class="px-3 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg">No-Show / Batal</button>
+            </div>` : '<div class="text-xs font-semibold text-emerald-700">✓ Sesi Tercatat</div>') : ''}
+        </div>`);
+      refreshIcons();
+    }
+
+    function openPackageDetail(idx) {
+      const pkg = (STATE.latestPackagePurchases || [])[idx];
+      if (!pkg) return;
+      const role = STATE.user.activeRole;
+      const canTransact = role === 'admin' || role === 'owner';
+      const rem = Number(pkg.remaining_sessions || 0);
+      openModal('Detail Paket Terapi', `
+        <div class="space-y-3">
+          <div>
+            <div class="text-sm font-bold text-slate-900">${escapeHtml(pkg.package_name_snapshot)} (${escapeHtml(pkg.service_code)})</div>
+            ${pkg.patient_name ? `<div class="text-xs text-slate-500">${escapeHtml(pkg.patient_name)} (${escapeHtml(pkg.rm_number)})</div>` : ''}
+            <div class="flex flex-wrap items-center gap-1 mt-1"><span class="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100">${escapeHtml(pkg.purchase_code)}</span>${getStatusBadge(pkg.payment_status)}${pkg.is_carryover ? '<span class="rtc-chip rtc-chip-info">Pindahan</span>' : ''}</div>
+          </div>
+          <div class="text-xs text-slate-600 space-y-0.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
+            <div>Sisa sesi: <strong>${rem}/${Number(pkg.session_count_snapshot || 0)}</strong></div>
+            ${pkg.is_carryover
+              ? `<div class="text-violet-800">Saldo awal paket pindahan (terpakai ${Number(pkg.carryover_used) || 0} sesi sebelum pindah) • nilai sisa (estimasi) <strong>${formatRupiah(pkg.value_remaining_estimate)}</strong> • bukan tagihan/pendapatan. Dikelola di Rekam Lama.</div>`
+              : `<div>Terbayar: <strong>${formatRupiah(pkg.total_paid)}</strong> / ${formatRupiah(pkg.price_snapshot)}${pkg.remaining_balance > 0 ? ` <span class="text-rose-600 font-semibold">• kurang ${formatRupiah(pkg.remaining_balance)}</span>` : ''}</div>`}
+          </div>
+          ${canTransact && !pkg.is_carryover ? `
+            <div class="grid grid-cols-2 gap-2">
+              ${pkg.remaining_balance > 0 ? `<button onclick="openRecordPaymentModal('${pkg.id}', ${jsq(pkg.purchase_code)}, ${pkg.remaining_balance}, ${pkg.session_count_snapshot}, ${pkg.payment_count})" class="px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">Bayar</button>` : ''}
+              <button onclick="openEditPackagePurchaseModal(${idx})" class="px-3 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold rounded-lg">Edit</button>
+              ${role === 'owner' ? `<button onclick="closeModal(); handleDeletePackagePurchase('${pkg.id}', ${jsq(pkg.purchase_code)})" class="px-3 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-lg">Hapus</button>` : ''}
+            </div>` : ''}
+        </div>`);
+      refreshIcons();
+    }
+
     function apptCardHtml_(a, role, showPatient) {
       const canAct = (role === 'admin' || role === 'owner' || role === 'terapis') && a.status !== 'cancelled';
       return `
@@ -4784,7 +4943,7 @@
           await renderSchedulesGrouped_(container);
           refreshIcons();
           restore();
-        }, 400));
+        }, 170));
         return;
       }
       const hs = STATE.pagination.apptHistory;
@@ -4793,6 +4952,7 @@
       if (staleSeq('appts', __seq) || STATE.activeTab !== 'schedules') return;
       const rows = (res && res.success && res.data && Array.isArray(res.data.rows)) ? res.data.rows : [];
       const pag = (res && res.data && res.data.pagination) || { page: 1, totalPages: 1, total: 0, hasPrevPage: false, hasNextPage: false };
+      STATE.latestAppts = rows;
       container.innerHTML = `
         <div class="flex flex-row items-center justify-between gap-2 mb-2">
           <button type="button" onclick="clearSchedulePatient()" class="inline-flex items-center gap-1 text-xs font-semibold text-sky-700"><i data-lucide="arrow-left" class="w-4 h-4"></i><span>Semua pasien</span></button>
@@ -4805,9 +4965,7 @@
             ${chipBtn_('Semua', grp === '', "setApptHistoryGroup('')")}${chipBtn_('Terbuka', grp === 'open', "setApptHistoryGroup('open')")}${chipBtn_('Selesai', grp === 'completed', "setApptHistoryGroup('completed')")}${chipBtn_('Batal / No-Show', grp === 'other', "setApptHistoryGroup('other')")}
           </div>
         </div>
-        <div class="space-y-2">
-          ${rows.length === 0 ? '<div class="saas-card p-6 text-center text-xs text-slate-500">Tidak ada jadwal pada filter ini.</div>' : rows.map(a => apptCardHtml_(a, role, false)).join('')}
-        </div>
+        ${rows.length === 0 ? '<div class="saas-card p-6 text-center text-xs text-slate-500">Tidak ada jadwal pada filter ini.</div>' : `<div class="saas-card overflow-hidden rtc-plist">${rows.map((a, i) => apptRowHtml_(a, role, false, i)).join('')}</div>`}
         ${pag.totalPages > 1 ? renderPager(pag, 'changeApptHistoryPage', 'jadwal') : ''}
       `;
     }
@@ -4829,6 +4987,7 @@
       if (staleSeq('appts', __seq) || STATE.activeTab !== 'schedules') return;
 
       const rows = (res && res.success && res.data && Array.isArray(res.data.rows)) ? res.data.rows : [];
+      STATE.latestAppts = rows;
       const pag = (res && res.data && res.data.pagination) || { page: 1, totalPages: 1, total: 0, hasPrevPage: false, hasNextPage: false };
 
       container.innerHTML = `
@@ -4854,11 +5013,9 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-2 items-start">
-          ${rows.length === 0 ? `
-            <div class="saas-card p-8 text-center text-xs text-slate-500 lg:col-span-2">Tidak ada jadwal terapi ditemukan.</div>
-          ` : rows.map(a => apptCardHtml_(a, role, true)).join('')}
-        </div>
+        ${rows.length === 0 ? `
+          <div class="saas-card p-8 text-center text-xs text-slate-500">Tidak ada jadwal terapi ditemukan.</div>
+        ` : `<div class="saas-card overflow-hidden rtc-plist">${rows.map((a, i) => apptRowHtml_(a, role, true, i)).join('')}</div>`}
 
         ${renderPager(pag, 'changeApptPage', 'jadwal')}
       `;
@@ -4869,7 +5026,7 @@
         const restore = snapshotFocus();
         await renderSchedulesView(container);
         restore();
-      }, 400));
+      }, 170));
       document.getElementById('filter-appt-date').addEventListener('change', async e => {
         STATE.pagination.appointments.date = e.target.value;
         STATE.pagination.appointments.page = 1;
@@ -4950,8 +5107,8 @@
 
     let __enrollPickTimer = null;
     /** Pencarian pasien/layanan: bila daftar awal terpotong (data banyak) pencarian dilakukan di server. */
-    function filterEnrollPicker(mode) {
-      if (!STATE.modalEnrollTruncated) { renderEnrollPickerOptions_(mode); return Promise.resolve(); }
+    function filterEnrollPicker(mode, autoPick) {
+      if (!STATE.modalEnrollTruncated) { renderEnrollPickerOptions_(mode, autoPick); return Promise.resolve(); }
       const inp = document.getElementById(mode === 'pkg' ? 'pur-enroll-search' : 'ap-enroll-search');
       const q = inp ? inp.value.trim() : '';
       clearTimeout(__enrollPickTimer);
@@ -4962,13 +5119,13 @@
             STATE.modalEnrollOptions = Array.isArray(r.data.options) ? r.data.options : [];
             STATE.modalEnrollMatched = Number(r.data.total) || STATE.modalEnrollOptions.length;
           }
-          renderEnrollPickerOptions_(mode);
+          renderEnrollPickerOptions_(mode, autoPick);
           resolve();
-        }, q ? 250 : 0);
+        }, q ? 160 : 0);
       });
     }
 
-    function renderEnrollPickerOptions_(mode) {
+    function renderEnrollPickerOptions_(mode, autoPick) {
       const sel = document.getElementById(mode === 'pkg' ? 'pur-enroll' : 'ap-enroll');
       const inp = document.getElementById(mode === 'pkg' ? 'pur-enroll-search' : 'ap-enroll-search');
       const hint = document.getElementById(mode === 'pkg' ? 'pur-enroll-hint' : 'ap-enroll-hint');
@@ -4985,7 +5142,8 @@
       if (hint) hint.textContent = totalHits > shown.length
         ? `Menampilkan ${shown.length} dari ${totalHits} hasil. Ketik lebih spesifik untuk mempersempit.`
         : `${totalHits} pasien/layanan ditemukan.`;
-      if (!sel.value && shown.length === 1) {
+      // V77.6: tidak lagi memilih otomatis (pasien salah pilih berbahaya di konteks klinis); hanya bila dipanggil dari preset.
+      if (autoPick && !sel.value && shown.length === 1) {
         sel.value = shown[0].enrollment_id;
       }
       if (mode === 'pkg') {
@@ -4998,12 +5156,16 @@
     function enrollPickerHtml_(mode) {
       const idSel = mode === 'pkg' ? 'pur-enroll' : 'ap-enroll';
       const onch = mode === 'pkg' ? 'syncPackageOptionsByService()' : 'syncAppointmentOptionsByService()';
+      // V77.6: SATU kolom pencarian langsung (js/combobox.js). <select> asli disembunyikan tetapi tetap menjadi sumber nilai.
       return `
-        <input type="text" id="${idSel}-search" oninput="filterEnrollPicker('${mode}')" placeholder="Cari nama pasien / No. RM..." inputmode="search" autocomplete="off" autocapitalize="none"
-          class="w-full mb-1.5 px-3 py-2 text-xs rounded-xl border border-slate-200" />
-        <select id="${idSel}" onchange="${onch}" required class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white">
-          <option value="">-- Pilih Pasien & Layanan --</option>
-        </select>
+        <div class="rtc-cb" data-cb="external" data-mode="${mode}">
+          <div class="rtc-cb-field">
+            <input type="text" id="${idSel}-search" class="rtc-cb-input" oninput="filterEnrollPicker('${mode}')" placeholder="Ketik nama pasien / No. RM untuk mencari..." />
+          </div>
+          <select id="${idSel}" onchange="${onch}">
+            <option value="">-- Pilih Pasien & Layanan --</option>
+          </select>
+        </div>
         <p id="${idSel}-hint" class="text-[11px] text-slate-500 mt-1"></p>`;
     }
 
@@ -5064,7 +5226,7 @@
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Terapis Terjadwal (Utama atau Pengganti) *</label>
-            <select id="ap-therapist" required class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white">
+            <select id="ap-therapist" required data-live-search="Ketik nama terapis untuk mencari..." class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white">
               <option value="">-- Pilih Terapis --</option>
               ${thOptions}
             </select>
@@ -5100,10 +5262,10 @@
           const inpPre = document.getElementById('ap-enroll-search');
           if (inpPre) { inpPre.value = preset.patientName || ''; await filterEnrollPicker('appt'); }
         }
-        if (selPre) { selPre.value = preset.enrollmentId; syncAppointmentOptionsByService(); }
+        if (selPre) { selPre.value = preset.enrollmentId; if (window.RTC_CB) RTC_CB.sync(selPre); syncAppointmentOptionsByService(); }
       } else if (preset.patientName) {
         const inpName = document.getElementById('ap-enroll-search');
-        if (inpName) { inpName.value = preset.patientName; await filterEnrollPicker('appt'); }
+        if (inpName) { inpName.value = preset.patientName; await filterEnrollPicker('appt', true); if (window.RTC_CB) RTC_CB.sync('ap-enroll'); }
       }
     }
 
@@ -5363,7 +5525,7 @@
         container.innerHTML = `
           <div class="mb-3">
             <h1 class="text-base sm:text-lg font-bold text-slate-900">${title}</h1>
-            <p class="text-[11px] sm:text-xs text-slate-500">${isOwner
+            <p class="hidden sm:block text-[11px] sm:text-xs text-slate-500">${isOwner
               ? 'Ketuk nama pasien untuk melihat laporan yang menunggu verifikasi'
               : 'Ketuk nama pasien untuk melihat status laporan yang Anda ajukan. Laporan tampil di Portal Wali setelah disetujui Supervisor.'}</p>
           </div>
@@ -5380,7 +5542,7 @@
           STATE.pagination.pubSummary.search = e.target.value;
           STATE.pagination.pubSummary.page = 1;
           await renderSupervisionView(container);
-        }, 400));
+        }, 170));
         refreshIcons();
         restore();
       });
@@ -5610,7 +5772,8 @@
 
 
       const chargesSectionHtml = !canTransact ? '' : `
-        <div class="saas-card p-3 mb-3">
+        ${foldOpen_('charges', 'receipt', 'Tagihan Pendaftaran & Asesmen Awal', Number(chargeSummary.unpaid_count || 0) > 0 ? 'Belum bayar: ' + Number(chargeSummary.unpaid_count || 0) + ' tagihan • ' + formatRupiah(chargeSummary.unpaid_total || 0) : 'Tidak ada tagihan tertunggak', Number(chargeSummary.unpaid_count || 0) > 0 && false)}
+        <div class="saas-card p-3">
           <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
             <h2 class="text-xs font-bold text-slate-900">Tagihan Pendaftaran & Asesmen Awal</h2>
             <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
@@ -5643,7 +5806,8 @@
               </div>`).join('')}
           </div>
           ${chargePag.totalPages > 1 ? renderPager(chargePag, 'changeChargePage', 'tagihan') : ''}`}
-        </div>`;
+        </div>
+        ${foldClose_()}`;
 
       let ownerFeeHtml = '';
       let ownerRegAsmHtml = '';
@@ -5763,7 +5927,10 @@
 
         ownerFeeHtml = `
           ${tariffYearBarHtml_()}
+          ${foldOpen_('fee-tarif', 'receipt', 'Tarif Pendaftaran & Asesmen Awal', regFeeItems.length + ' biaya pendaftaran • ' + asmItems.length + ' tarif asesmen')}
           ${ownerRegAsmHtml}
+          ${foldClose_()}
+          ${foldOpen_('fee-paket', 'banknote', 'Pilihan Paket Terapi & Tarif Layanan', adminPkgCatalog.length + ' pilihan paket')}
           <div class="saas-card p-3 sm:p-4 mt-3">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
               <div>
@@ -5785,35 +5952,38 @@
             </div>
             <div class="divide-y divide-slate-100 border-t border-slate-100">${catalogRowsHtml}</div>
           </div>
+          ${foldClose_()}
 
+          ${foldOpen_('fee-layanan', 'coins', 'Fee Layanan Terapis', 'Tarif fee per layanan (TW / SI / OT)')}
           <div id="fee-layanan-card" class="saas-card p-3 sm:p-4 mt-3">${feeLayananInnerHtml_()}</div>
+          ${foldClose_()}
+          ${foldOpen_('fee-recap', 'users', 'Rekap Fee Terapis & Admin', recap.length + ' terapis • akumulasi bulanan & PDF')}
           <div id="fee-recap-card" class="saas-card p-3 sm:p-4 mt-3">${feeRecapInnerHtml_()}</div>
+          ${foldClose_()}
+          ${foldOpen_('fee-exp', 'wallet', 'Pengeluaran RTC', STATE.expenses ? 'Total ' + (STATE.expenses.year || '') + ': ' + formatRupiah(STATE.expenses.total || 0) : 'Catat pengeluaran di luar fee')}
           <div id="exp-card" class="saas-card p-3 sm:p-4 mt-3">${expenseCardInnerHtml_()}</div>
+          ${foldClose_()}
         `;
       }
 
 
       const pkgCardHtml_ = (pkg, idx, showPatient) => {
         const rem = Number(pkg.remaining_sessions || 0);
-        const remCls = rem <= 0 ? 'bg-rose-50 text-rose-700 border-rose-200' : (rem <= 1 ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200');
+        const remCls = rem <= 0 ? 'rtc-chip-err' : (rem <= 1 ? 'rtc-chip-warn' : 'rtc-chip-ok');
         return `
-          <div class="saas-card p-3">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span class="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100">${escapeHtml(pkg.purchase_code)}</span>
-              ${getStatusBadge(pkg.payment_status)}
-              ${pkg.is_carryover ? '<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border bg-violet-50 text-violet-700 border-violet-200">Pindahan</span>' : ''}
-              <span class="px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${remCls}">Sisa ${rem}/${Number(pkg.session_count_snapshot || 0)} sesi</span>
-            </div>
-            <div class="text-xs font-semibold text-slate-900 mt-1">${showPatient ? escapeHtml(pkg.patient_name) + ' <span class="font-normal text-slate-400">(' + escapeHtml(pkg.rm_number) + ')</span> • ' : ''}${escapeHtml(pkg.package_name_snapshot)} (${escapeHtml(pkg.service_code)})</div>
-            ${pkg.is_carryover ? `<div class="text-[11px] text-violet-800 mt-0.5">Saldo awal paket pindahan (terpakai ${Number(pkg.carryover_used) || 0} sesi sebelum pindah) • nilai sisa (estimasi tarif katalog) <strong>${formatRupiah(pkg.value_remaining_estimate)}</strong> • bukan tagihan/pendapatan. Dikelola di Rekam Lama.</div>` : ''}
-            <div class="${pkg.is_carryover ? 'hidden ' : ''}text-[11px] text-slate-500 mt-0.5">Terbayar <strong class="${pkg.total_paid > 0 ? 'text-emerald-700' : 'text-slate-700'}">${formatRupiah(pkg.total_paid)}</strong> / ${formatRupiah(pkg.price_snapshot)}${pkg.remaining_balance > 0 ? ` <span class="text-rose-600 font-semibold">• kurang ${formatRupiah(pkg.remaining_balance)}</span>` : ''}</div>
-            ${canTransact && !pkg.is_carryover ? `
-              <div class="flex flex-wrap items-center gap-1.5 mt-2">
-                ${pkg.remaining_balance > 0 ? `<button onclick="openRecordPaymentModal('${pkg.id}', ${jsq(pkg.purchase_code)}, ${pkg.remaining_balance}, ${pkg.session_count_snapshot}, ${pkg.payment_count})" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">Bayar</button>` : ''}
-                <button onclick="openEditPackagePurchaseModal(${idx})" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold rounded-lg">Edit</button>
-                ${role === 'owner' ? `<button onclick="handleDeletePackagePurchase('${pkg.id}', ${jsq(pkg.purchase_code)})" class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-lg">Hapus</button>` : ''}
-              </div>` : ''}
-          </div>`;
+          <button type="button" onclick="openPackageDetail(${idx})" class="rtc-prow" aria-label="Detail paket ${escapeHtml(pkg.purchase_code)}">
+            <span class="min-w-0 flex-1">
+              <span class="block text-sm font-bold text-slate-900 leading-snug rtc-clamp2">${showPatient ? escapeHtml(pkg.patient_name) : escapeHtml(pkg.package_name_snapshot)}</span>
+              <span class="block text-[11px] text-slate-500 truncate">${showPatient ? escapeHtml(pkg.package_name_snapshot) + ' • ' : ''}${escapeHtml(pkg.service_code)} • <span class="font-mono">${escapeHtml(pkg.purchase_code)}</span></span>
+              <span class="flex flex-wrap items-center gap-1 mt-1">
+                ${getStatusBadge(pkg.payment_status)}
+                <span class="rtc-chip ${remCls}">Sisa ${rem}/${Number(pkg.session_count_snapshot || 0)}</span>
+                ${pkg.is_carryover ? '<span class="rtc-chip rtc-chip-info">Pindahan</span>' : ''}
+                ${!pkg.is_carryover && pkg.remaining_balance > 0 ? `<span class="rtc-chip rtc-chip-err">Kurang ${formatRupiah(pkg.remaining_balance)}</span>` : ''}
+              </span>
+            </span>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 shrink-0"></i>
+          </button>`;
       };
       const pkgScope = STATE.pkgScope || 'all';
       let pkgListHtml = '';
@@ -5848,16 +6018,12 @@
             <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(selPt.name)}</div>
             <div class="text-[11px] text-slate-500">${escapeHtml(selPt.rm)} • Riwayat paket terapi (${pkgPag.total || 0})</div>
           </div>
-          <div class="space-y-2">
-            ${rows.length === 0 ? '<div class="saas-card p-6 text-center text-xs text-slate-500">Belum ada pembelian paket untuk pasien ini.</div>' : rows.map((pkg, idx) => pkgCardHtml_(pkg, idx, false)).join('')}
-          </div>
+          ${rows.length === 0 ? '<div class="saas-card p-6 text-center text-xs text-slate-500">Belum ada pembelian paket untuk pasien ini.</div>' : `<div class="saas-card overflow-hidden rtc-plist">${rows.map((pkg, idx) => pkgCardHtml_(pkg, idx, false)).join('')}</div>`}
           ${pkgPag.totalPages > 1 ? renderPager(pkgPag, 'changePackagePage', 'paket') : ''}`;
       } else {
         pkgListHtml = `
           <div class="saas-card p-3 mb-3">${searchBoxHtml_('search-pkg-input', STATE.pagination.packages.search, 'Cari pasien, No. RM, atau kode paket...')}</div>
-          <div class="space-y-2">
-            ${rows.length === 0 ? '<div class="saas-card p-6 text-center text-xs text-slate-500">Belum ada data pembelian paket terapi.</div>' : rows.map((pkg, idx) => pkgCardHtml_(pkg, idx, true)).join('')}
-          </div>
+          ${rows.length === 0 ? '<div class="saas-card p-6 text-center text-xs text-slate-500">Belum ada data pembelian paket terapi.</div>' : `<div class="saas-card overflow-hidden rtc-plist">${rows.map((pkg, idx) => pkgCardHtml_(pkg, idx, true)).join('')}</div>`}
           ${renderPager(pkgPag, 'changePackagePage', 'paket')}`;
       }
 
@@ -5897,7 +6063,7 @@
           await renderBillingView(container, 'packages');
           refreshIcons();
           restore();
-        }, 400));
+        }, 170));
       }
       const pkgInp = document.getElementById('search-pkg-input');
       if (pkgInp) {
@@ -5908,7 +6074,7 @@
           await renderBillingView(container, 'packages');
           refreshIcons(); makeTablesResponsive(container);
           restore();
-        }, 400));
+        }, 170));
       }
       if (staleSeq('billing', __seq)) return;
     }
@@ -6853,43 +7019,112 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
      * VIEW 6: TIM PEGAWAI, PENUGASAN LAYANAN & AUDIT LOG TERPUSAT
      * ========================================================================
      */
+    // ===== V77.6: Tim & Audit ringkas — daftar pegawai = baris ringkas (detail & aksi setelah diketuk); audit log = panel lipat, dimuat hanya saat dibuka =====
+    function employeeRowHtml_(emp, i) {
+      const inactive = String(emp.status).toLowerCase() === 'inactive' || !emp.is_employee_active;
+      const roleTxt = (emp.roles || []).map(r => String(r).toUpperCase()).join(' / ');
+      return `
+        <button type="button" onclick="openEmployeeDetail(${i})" class="rtc-prow ${inactive ? 'opacity-75' : ''}" aria-label="Buka detail ${escapeHtml(emp.full_name)}">
+          ${avList_(emp.user_id, emp.full_name)}
+          <span class="min-w-0 flex-1">
+            <span class="block text-sm font-bold text-slate-900 leading-snug rtc-clamp2">${escapeHtml(emp.full_name)}</span>
+            <span class="flex flex-wrap items-center gap-x-2.5 text-[11px] text-slate-500"><span class="font-mono">${escapeHtml(emp.employee_code)}</span><span class="truncate">${escapeHtml(emp.position || roleTxt || '-')}</span></span>
+            <span class="flex flex-wrap items-center gap-1 mt-1">${getStatusBadge(emp.status)}${roleTxt ? `<span class="rtc-chip rtc-chip-info">${escapeHtml(roleTxt)}</span>` : ''}</span>
+          </span>
+          <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 shrink-0"></i>
+        </button>`;
+    }
+    function openEmployeeDetail(i) {
+      const emp = (STATE.latestEmployees || [])[i];
+      if (!emp) return;
+      const isOwner = STATE.user.activeRole === 'owner';
+      const isSelf = STATE.user && emp.user_id && STATE.user.id === emp.user_id;
+      const isEmpInactive = String(emp.status).toLowerCase() === 'inactive' || !emp.is_employee_active;
+      openModal('Detail Pegawai', `
+        <div class="space-y-3">
+          <div class="flex items-center gap-3">
+            ${avList_(emp.user_id, emp.full_name)}
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-slate-900">${escapeHtml(emp.full_name)}</div>
+              <div class="flex flex-wrap items-center gap-1.5 mt-0.5"><span class="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded-md bg-slate-100">${escapeHtml(emp.employee_code)}</span>${getStatusBadge(emp.status)}</div>
+            </div>
+          </div>
+          <div class="text-xs text-slate-600 space-y-0.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
+            <div>Email: <strong class="break-all">${escapeHtml(emp.email || '-')}</strong></div>
+            <div>HP/WA: <strong>${escapeHtml(emp.phone || '-')}</strong></div>
+            <div>Peran: <strong>${escapeHtml((emp.roles || []).join(', ') || '-')}</strong></div>
+            <div>Jabatan: <strong>${escapeHtml(emp.position || '-')}</strong></div>
+            <div>Layanan Aktif: <strong>${escapeHtml(emp.active_service_name || '-')}</strong></div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            ${(isOwner || (emp.roles || []).includes('terapis')) ? `
+              <button onclick="openEditEmployeeModal('${emp.employee_id}', ${jsq(emp.full_name)}, ${jsq(emp.phone || '')}, ${jsq(emp.position || '')}, ${jsq(emp.email || '')}, ${jsq((emp.roles || [])[0] || 'terapis')})" class="rtc-touch-btn px-2.5 py-2 border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold rounded-lg">Edit Pegawai</button>` : ''}
+            ${isOwner && emp.user_id ? `
+              <button onclick="openChangeEmailModal('${emp.user_id}', ${jsq(emp.full_name)}, ${jsq(emp.email)})" class="px-2.5 py-2 border border-sky-200 bg-sky-50/70 hover:bg-sky-100 text-sky-800 text-xs font-semibold rounded-lg">Ubah Email</button>` : ''}
+            ${(emp.roles || []).includes('terapis') ? `
+              <button onclick="openChangeTherapistServiceModal('${emp.employee_id}', ${jsq(emp.full_name)})" class="px-2.5 py-2 border border-slate-200 hover:bg-slate-50 text-xs font-semibold rounded-lg">Ubah Layanan Aktif</button>` : ''}
+            ${isOwner && !isSelf ? `
+              <button onclick="closeModal(); handleToggleEmployeeStatus('${emp.employee_id}', ${jsq(emp.full_name)}, '${isEmpInactive ? 'active' : 'inactive'}')" class="px-2.5 py-2 border ${isEmpInactive ? 'border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800' : 'border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-800'} text-xs font-semibold rounded-lg">${isEmpInactive ? 'Aktifkan' : 'Nonaktifkan'}</button>
+              <button onclick="closeModal(); handleDeleteEmployee('${emp.employee_id}', ${jsq(emp.full_name)}, ${jsq(emp.employee_code)})" class="px-2.5 py-2 border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700 text-xs font-semibold rounded-lg">Hapus</button>` : ''}
+          </div>
+        </div>`);
+      refreshIcons();
+      const mb = document.getElementById('modal-body');
+      if (window.RTC_AVATAR && mb) RTC_AVATAR.hydrateList(mb);
+    }
+    function toggleAuditPanel() {
+      STATE.auditOpen = !STATE.auditOpen;
+      renderActiveTabContent();
+    }
+
     async function renderTeamAndAuditView(container) {
       const isOwner = STATE.user.activeRole === 'owner';
       const eState = STATE.pagination.employees;
       const aState = STATE.pagination.audit;
+      const auditOpen = !!(isOwner && STATE.auditOpen);
       const __seq = bumpSeq('team');
-      // Pegawai + audit dimuat PARALEL (sebelumnya berurutan)
+      // Pegawai dimuat langsung; audit log HANYA dimuat bila panelnya dibuka (menghemat 1 panggilan server tiap buka menu)
       const [empRes, audRes] = await Promise.all([
         callServer('getUsersAndEmployees', { token: STATE.token, page: eState.page, limit: eState.limit, search: eState.search }),
-        isOwner ? callServer('getAuditLogs', { token: STATE.token, page: aState.page, limit: aState.limit, search: aState.search }).catch(() => null) : Promise.resolve(null)
+        auditOpen ? callServer('getAuditLogs', { token: STATE.token, page: aState.page, limit: aState.limit, search: aState.search }).catch(() => null) : Promise.resolve(null)
       ]);
       if (staleSeq('team', __seq) || STATE.activeTab !== 'team') return;
       const employees = (empRes && empRes.success && empRes.data && Array.isArray(empRes.data.rows)) ? empRes.data.rows : [];
+      STATE.latestEmployees = employees;
       const empPag = (empRes && empRes.data && empRes.data.pagination) || { page: 1, totalPages: 1, total: 0, hasPrevPage: false, hasNextPage: false };
 
       let auditHtml = '';
       if (isOwner) {
-        const logs = (audRes && audRes.success && audRes.data && Array.isArray(audRes.data.rows)) ? audRes.data.rows : [];
-        const audPag = (audRes && audRes.data && audRes.data.pagination) || { page: 1, totalPages: 1, total: 0, hasPrevPage: false, hasNextPage: false };
+        let body = '';
+        if (auditOpen) {
+          const logs = (audRes && audRes.success && audRes.data && Array.isArray(audRes.data.rows)) ? audRes.data.rows : [];
+          const audPag = (audRes && audRes.data && audRes.data.pagination) || { page: 1, totalPages: 1, total: 0, hasPrevPage: false, hasNextPage: false };
+          body = `
+            <div class="px-3 pb-3">
+              <input type="text" id="search-audit-input" value="${escapeHtml(aState.search)}" placeholder="Cari modul, aksi, atau peran..." inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="none"
+                class="w-full mb-2 px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-sky-600" />
+              <div class="divide-y divide-slate-100 max-h-96 overflow-y-auto">
+                ${logs.length === 0 ? '<div class="py-4 text-center text-xs text-slate-400">Tidak ada log ditemukan.</div>' : logs.map(l => `
+                  <div class="py-2 text-xs">
+                    <div class="font-bold text-slate-800 truncate">${escapeHtml(l.action)}</div>
+                    <div class="text-[11px] text-slate-500 truncate">[${escapeHtml(l.module)}] ${escapeHtml(l.actor_role)} • <span class="font-mono text-slate-400">${escapeHtml(l.created_at)}</span></div>
+                  </div>`).join('')}
+              </div>
+              ${renderPager(audPag, 'changeAuditPage', 'log')}
+            </div>`;
+        }
         auditHtml = `
-          <div class="saas-card p-3 sm:p-4 mt-3">
-            <h2 class="text-sm font-bold text-slate-900 mb-3">Audit Log Terpusat (Khusus Owner)</h2>
-            <input type="text" id="search-audit-input" value="${escapeHtml(aState.search)}" placeholder="Cari modul, aksi, atau peran..." inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="none"
-              class="w-full mb-3 px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-sky-600" />
-            <div class="divide-y divide-slate-100 max-h-96 overflow-y-auto">
-              ${logs.map(l => `
-                <div class="py-2 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                  <div>
-                    <span class="font-bold text-slate-800">${escapeHtml(l.action)}</span>
-                    <span class="text-slate-500"> • [${escapeHtml(l.module)}] oleh ${escapeHtml(l.actor_role)}</span>
-                  </div>
-                  <span class="text-[11px] font-mono text-slate-400">${escapeHtml(l.created_at)}</span>
-                </div>
-              `).join('')}
-            </div>
-            ${renderPager(audPag, 'changeAuditPage', 'log')}
-          </div>
-        `;
+          <div class="saas-card mt-3 overflow-hidden">
+            <button type="button" onclick="toggleAuditPanel()" class="rtc-prow" aria-expanded="${auditOpen ? 'true' : 'false'}">
+              <span class="rtc-avatar" aria-hidden="true"><i data-lucide="shield-check" class="w-4 h-4"></i></span>
+              <span class="min-w-0 flex-1">
+                <span class="block text-sm font-bold text-slate-900">Audit Log Terpusat</span>
+                <span class="block text-[11px] text-slate-500">Khusus Owner • ${auditOpen ? 'ketuk untuk menutup' : 'ketuk untuk membuka'}</span>
+              </span>
+              <i data-lucide="${auditOpen ? 'chevron-up' : 'chevron-down'}" class="w-4 h-4 text-slate-300 shrink-0"></i>
+            </button>
+            ${body}
+          </div>`;
       }
 
       container.innerHTML = `
@@ -6904,65 +7139,23 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
           </button>
         </div>
 
-        <div class="saas-card p-3 mb-4">
-          <input type="text" id="search-emp-input" value="${escapeHtml(eState.search)}" placeholder="Cari nama, email, atau kode pegawai..." inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="none"
-            class="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-200 focus:outline-none focus:border-sky-600" />
+        <div class="saas-card p-3 mb-3">
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-3"></i>
+            <input type="text" id="search-emp-input" value="${escapeHtml(eState.search)}" placeholder="Cari nama, email, atau kode pegawai..." inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="none"
+              class="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-200 focus:outline-none focus:border-sky-600" />
+          </div>
         </div>
 
-        <div class="space-y-2.5">
-          ${employees.length === 0 ? '<div class="saas-card p-8 text-center text-xs text-slate-500">Tidak ada pegawai ditemukan.</div>' : ''}
-          ${employees.map(emp => {
-            const isSelf = STATE.user && emp.user_id && STATE.user.id === emp.user_id;
-            const isEmpInactive = String(emp.status).toLowerCase() === 'inactive' || !emp.is_employee_active;
-            return `
-              <div class="saas-card p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${isEmpInactive ? 'opacity-75 bg-slate-50/70' : ''}">
-                <div class="flex items-start gap-3 min-w-0">
-                  ${avList_(emp.user_id, emp.full_name)}
-                  <div class="min-w-0">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span class="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100">${escapeHtml(emp.employee_code)}</span>
-                    <span class="text-sm font-bold text-slate-900">${escapeHtml(emp.full_name)}</span>
-                    ${getStatusBadge(emp.status)}
-                  </div>
-                  <div class="text-xs text-slate-500 mt-1">
-                    ${escapeHtml(emp.email)}${emp.phone ? ' • ' + escapeHtml(emp.phone) : ''} • Peran: <strong>${escapeHtml(emp.roles.join(', '))}</strong> • Jabatan: <strong>${escapeHtml(emp.position || '-')}</strong> • Layanan Aktif: <strong>${escapeHtml(emp.active_service_name)}</strong>
-                  </div>
-                  </div>
-                </div>
-                <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-                  ${(isOwner || emp.roles.includes('terapis')) ? `
-                    <button onclick="openEditEmployeeModal('${emp.employee_id}', ${jsq(emp.full_name)}, ${jsq(emp.phone || '')}, ${jsq(emp.position || '')}, ${jsq(emp.email || '')}, ${jsq(emp.roles[0] || 'terapis')})" class="rtc-touch-btn px-2.5 py-1.5 border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold rounded-lg">
-                      Edit Pegawai
-                    </button>
-                  ` : ''}
-                  ${isOwner && emp.user_id ? `
-                    <button onclick="openChangeEmailModal('${emp.user_id}', ${jsq(emp.full_name)}, ${jsq(emp.email)})" class="px-2.5 py-1.5 border border-sky-200 bg-sky-50/70 hover:bg-sky-100 text-sky-800 text-xs font-semibold rounded-lg">
-                      Ubah Email
-                    </button>
-                  ` : ''}
-                  ${emp.roles.includes('terapis') ? `
-                    <button onclick="openChangeTherapistServiceModal('${emp.employee_id}', ${jsq(emp.full_name)})" class="px-2.5 py-1.5 border border-slate-200 hover:bg-slate-50 text-xs font-semibold rounded-lg">
-                      Ubah Layanan Aktif
-                    </button>
-                  ` : ''}
-                  ${isOwner && !isSelf ? `
-                    <button onclick="handleToggleEmployeeStatus('${emp.employee_id}', ${jsq(emp.full_name)}, '${isEmpInactive ? 'active' : 'inactive'}')" class="px-2.5 py-1.5 border ${isEmpInactive ? 'border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800' : 'border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-800'} text-xs font-semibold rounded-lg">
-                      ${isEmpInactive ? 'Aktifkan' : 'Nonaktifkan'}
-                    </button>
-                    <button onclick="handleDeleteEmployee('${emp.employee_id}', ${jsq(emp.full_name)}, ${jsq(emp.employee_code)})" class="px-2.5 py-1.5 border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700 text-xs font-semibold rounded-lg">
-                      Hapus
-                    </button>
-                  ` : ''}
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
+        ${employees.length === 0
+          ? '<div class="saas-card p-8 text-center text-xs text-slate-500">Tidak ada pegawai ditemukan.</div>'
+          : `<div class="saas-card overflow-hidden rtc-plist">${employees.map((emp, i) => employeeRowHtml_(emp, i)).join('')}</div>`}
 
         ${renderPager(empPag, 'changeEmployeePage', 'pegawai')}
 
         ${auditHtml}
       `;
+      refreshIcons();
       if (window.RTC_AVATAR) RTC_AVATAR.hydrateList(container);   // V77: foto/avatar pegawai (miniatur, 1 panggilan)
 
       const wireSearch = (id, st, key) => {
@@ -6975,7 +7168,7 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
           await renderTeamAndAuditView(container);
           refreshIcons();
           restore();
-        }, 400));
+        }, 170));
       };
       wireSearch('search-emp-input', 'employees');
       wireSearch('search-audit-input', 'audit');
@@ -7598,7 +7791,7 @@ const RTC_STANDARD_POSITIONS = [
         <form onsubmit="handleAdminCompSubmit(event)" class="space-y-3">
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Pilih Pegawai Admin *</label>
-            <select id="ac-emp" onchange="syncAdminCompDefaults_()" required class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white">${options}</select>
+            <select id="ac-emp" onchange="syncAdminCompDefaults_()" required data-live-search="Ketik nama admin untuk mencari..." class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white">${options}</select>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div>
@@ -8137,14 +8330,14 @@ const RTC_STANDARD_POSITIONS = [
             <button onclick="navigateTab('schedules')" class="text-[11px] font-semibold text-sky-600">Kelola →</button>
           </div>
           <div class="divide-y divide-slate-100">
-            ${today.map(a => `
+            ${cappedRowsHtml_(today.map(a => `
               <div class="px-3 py-2 flex items-center justify-between gap-2">
                 <div class="min-w-0">
                   <div class="text-xs font-semibold text-slate-900 truncate">${escapeHtml(a.start_time)}–${escapeHtml(a.end_time)} • ${escapeHtml(a.patient_name)}</div>
                   <div class="text-[11px] text-slate-500 truncate">${escapeHtml(a.service_code)} • ${escapeHtml(a.scheduled_therapist_name)}</div>
                 </div>
                 ${getStatusBadge(a.status)}
-              </div>`).join('')}
+              </div>`), 5)}
           </div>
         </div>`;
       return `
@@ -8237,8 +8430,8 @@ const RTC_STANDARD_POSITIONS = [
           ${sub ? `<div class="text-[10px] text-slate-400 mt-0.5">${escapeHtml(sub)}</div>` : ''}
         </div>`;
       const incomeTypes = [['Paket terapi', cur.income_by_type.PACKAGE], ['Pendaftaran', cur.income_by_type.REGISTRATION], ['Asesmen awal', cur.income_by_type.ASSESSMENT]].filter(x => x[1] > 0);
-      return header + cards + `
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 mt-3">
+      return header + cards + foldOpen_('cash-charts', 'trending-up', 'Grafik & Rincian Arus Kas', 'Tren, komposisi, pengeluaran & fee terbesar') + `
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 p-3">
           <div class="saas-card p-3">
             <h3 class="text-xs font-bold text-slate-900 mb-1">Tren Pendapatan, Biaya & Net</h3>
             <div class="overflow-x-auto">${svgTrendChart_(ymList, sel)}</div>
@@ -8260,7 +8453,7 @@ const RTC_STANDARD_POSITIONS = [
             <h3 class="text-xs font-bold text-slate-900 mt-3 mb-1 pt-2 border-t border-slate-100">Fee Terapis Terbesar</h3>
             ${th.length ? th.map(t => bar(t.name, t.fee, pct_(t.fee, cur.therapist_fee), '#7c3aed', t.sessions + ' sesi')).join('') : '<p class="text-[11px] text-slate-400 py-2">Belum ada fee terapis pada periode ini.</p>'}
           </div>
-        </div>`;
+        </div>` + foldClose_();
     }
 
     function setCashMonth(ym) {

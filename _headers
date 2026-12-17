@@ -1,0 +1,22 @@
+# Cloudflare Pages — berkas ini dibaca otomatis (V77.6)
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(self), microphone=(), geolocation=()
+
+# Service worker & manifest & halaman utama: selalu cek versi terbaru
+/sw.js
+  Cache-Control: no-cache
+/manifest.json
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/
+
+# Aset ber-nomor versi (?v=...) aman di-cache lama
+/js/*
+  Cache-Control: public, max-age=31536000, immutable
+/css/*
+  Cache-Control: public, max-age=31536000, immutable
+/icons/*
+  Cache-Control: public, max-age=86400

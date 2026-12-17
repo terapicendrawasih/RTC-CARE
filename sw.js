@@ -1,11 +1,11 @@
 /* ============================================================================
- * RTC CARE — Service Worker (V77.5)
+ * RTC CARE — Service Worker (V78)
  * Tujuan: syarat PWA + buka cepat + cangkang aplikasi tetap terbuka saat offline.
  * DATA KLINIS TIDAK PERNAH DISIMPAN DI SINI: permintaan ke Google Apps Script
  * (script.google.com) dan semua permintaan non-GET dilewatkan langsung ke jaringan.
  * Naikkan VERSION setiap rilis agar cache lama dibuang.
  * ============================================================================ */
-const VERSION = 'V77.5';
+const VERSION = 'V78';
 const CACHE = 'rtc-care-' + VERSION;
 const FONT_CACHE = 'rtc-care-fonts';
 const CORE = [
@@ -17,9 +17,12 @@ const CORE = [
   './css/pwa.css?v=' + VERSION,
   './css/ui77.css?v=' + VERSION,
   './css/avatar.css?v=' + VERSION,
+  './css/combobox.css?v=' + VERSION,
+  './css/ui78.css?v=' + VERSION,
   './js/config.js?v=' + VERSION,
   './js/icons.js?v=' + VERSION,
   './js/pwa.js?v=' + VERSION,
+  './js/combobox.js?v=' + VERSION,
   './js/avatar.js?v=' + VERSION,
   './js/app.js?v=' + VERSION,
   './icons/logo-192.png',
@@ -55,26 +58,18 @@ self.addEventListener('message', function (event) {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
-function networkFirstNav(request) {
-  return new Promise(function (resolve) {
-    var done = false;
-    var timer = setTimeout(function () {
-      // jaringan lambat >4 dtk: pakai cangkang tersimpan bila ada
-      caches.match('./index.html').then(function (hit) { if (hit && !done) { done = true; resolve(hit); } });
-    }, 4000);
-    fetch(request).then(function (res) {
-      clearTimeout(timer);
-      if (done) return;
-      done = true;
+/* V78: BUKA INSTAN. Halaman utama disajikan dari cache seketika (tanpa menunggu jaringan), lalu diperbarui di belakang layar
+   untuk pembukaan berikutnya. Bila belum ada cache (kunjungan pertama) -> jaringan. Aset ber-?v= tetap konsisten karena
+   index.html dan aset versi yang sama disimpan bersama saat pemasangan SW. */
+function cacheFirstNav(request, event) {
+  return caches.match('./index.html').then(function (hit) {
+    var fresh = fetch(request).then(function (res) {
       if (res && res.ok) { var copy = res.clone(); caches.open(CACHE).then(function (c) { c.put('./index.html', copy); }); }
-      resolve(res);
-    }).catch(function () {
-      clearTimeout(timer);
-      if (done) return;
-      done = true;
-      caches.match('./index.html').then(function (hit) {
-        resolve(hit || new Response('<h1>Tidak ada koneksi</h1><p>Sambungkan internet lalu muat ulang.</p>', { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
-      });
+      return res;
+    }).catch(function () { return null; });
+    if (hit) { if (event && event.waitUntil) event.waitUntil(fresh); return hit; }
+    return fresh.then(function (res) {
+      return res || new Response('<h1>Tidak ada koneksi</h1><p>Sambungkan internet lalu muat ulang.</p>', { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     });
   });
 }
@@ -108,9 +103,9 @@ self.addEventListener('fetch', function (event) {
   // 3) Selain situs ini: biarkan
   if (url.origin !== self.location.origin) return;
 
-  // 4) Navigasi halaman: jaringan dulu, cadangan cangkang tersimpan
+  // 4) Navigasi halaman: cache dulu (instan), segarkan di belakang
   if (req.mode === 'navigate') {
-    event.respondWith(networkFirstNav(req));
+    event.respondWith(cacheFirstNav(req, event));
     return;
   }
 

@@ -1,0 +1,15 @@
+/* RTC CARE V78 — keringkasan: bagian lipat, baris jadwal/paket, daftar dashboard */
+.rtc-fold { overflow: hidden; }
+.rtc-fold-head { min-height: 56px; }
+.rtc-fold:not(.is-open) > .rtc-fold-body { display: none; }
+.rtc-fold .rtc-fold-chev { transition: transform .18s ease; }
+.rtc-fold.is-open .rtc-fold-chev { transform: rotate(180deg); }
+.rtc-fold.is-open > .rtc-fold-head { border-bottom: 1px solid #f1f5f9; }
+.rtc-fold-body > .saas-card { border: 0 !important; box-shadow: none !important; border-radius: 0 !important; margin: 0 !important; }
+.rtc-time { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 46px; font-size: 12px; line-height: 1.2; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; }
+.rtc-time i { font-style: normal; font-size: 10px; font-weight: 500; color: #94a3b8; }
+.rtc-more.hidden { display: none; }
+.rtc-morebtn { width: 100%; padding: 10px; font-size: 12px; font-weight: 600; color: #0369a1; border-top: 1px solid #f1f5f9; background: transparent; }
+.rtc-sub-note { display: none; }
+@media (min-width: 1024px) { .rtc-sub-note { display: block; } }
+@media (prefers-reduced-motion: reduce) { .rtc-fold .rtc-fold-chev { transition: none; } }

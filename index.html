@@ -6,6 +6,19 @@
   <meta name="theme-color" content="#f8fafc" />
   <meta name="color-scheme" content="light" />
   <!-- PWA (V77): manifest, ikon, dan meta khusus iOS/Android -->
+  <script>
+    /* V78: alamat lama *.workers.dev dialihkan ke alamat Cloudflare Pages (jaringan seluler tertentu memblokir workers.dev).
+       Alamat baru diisi di js/config.js -> CANONICAL_ORIGIN. */
+    (function () {
+      try {
+        var h = location.hostname || '';
+        if (/\.workers\.dev$/i.test(h)) {
+          var C = 'https://rtc-care.pages.dev';
+          location.replace(C + (location.pathname || '/') + location.search + location.hash);
+        }
+      } catch (e) {}
+    })();
+  </script>
   <script>try{if(localStorage.getItem("rtc_side_hidden")==="1")document.documentElement.classList.add("rtc-side-hidden")}catch(e){}</script>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" sizes="32x32" href="icons/logo-favicon-32.png" />
@@ -20,17 +33,22 @@
   <title>RTC CARE — Sistem Manajemen Klinik Terapi</title>
   <!-- Preconnect: hanya font (ikon kini inline, tanpa CDN) -->
   <link rel="preconnect" href="https://script.google.com" crossorigin />
+  <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin />
+  <link rel="dns-prefetch" href="https://script.googleusercontent.com" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=V77.5" />
-  <link rel="stylesheet" href="css/theme76.css?v=V77.5" />
-  <link rel="stylesheet" href="css/pwa.css?v=V77.5" />
-  <link rel="stylesheet" href="css/ui77.css?v=V77.5" />
-  <link rel="stylesheet" href="css/avatar.css?v=V77.5" />
-  <script src="js/config.js?v=V77.5"></script>
-  <script src="js/icons.js?v=V77.5"></script>
-  <script src="js/pwa.js?v=V77.5"></script>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=Fira+Code:wght@400;500&display=swap" media="print" onload="this.media='all'" />
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=Fira+Code:wght@400;500&display=swap" /></noscript>
+  <link rel="stylesheet" href="css/style.css?v=V78" />
+  <link rel="stylesheet" href="css/theme76.css?v=V78" />
+  <link rel="stylesheet" href="css/pwa.css?v=V78" />
+  <link rel="stylesheet" href="css/ui77.css?v=V78" />
+  <link rel="stylesheet" href="css/avatar.css?v=V78" />
+  <link rel="stylesheet" href="css/combobox.css?v=V78" />
+  <link rel="stylesheet" href="css/ui78.css?v=V78" />
+  <script src="js/config.js?v=V78"></script>
+  <script src="js/icons.js?v=V78"></script>
+  <script src="js/pwa.js?v=V78"></script>
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -53,9 +71,16 @@
   </div>
 
   <!-- ROOT APP CONTAINER -->
-  <div id="app-root" class="flex-1 flex flex-col"></div>
+  <div id="app-root" class="flex-1 flex flex-col">
+    <div id="rtc-splash" style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;min-height:100vh;min-height:100dvh;background:#f8fafc">
+      <img src="icons/logo-mark-160.png" alt="" width="84" height="72" style="width:84px;height:auto;opacity:.95" />
+      <div style="width:120px;height:3px;border-radius:3px;background:#e2e8f0;overflow:hidden"><i style="display:block;width:40%;height:100%;background:#0a7ea4;border-radius:3px;animation:rtcsp 1s ease-in-out infinite"></i></div>
+    </div>
+    <style>@keyframes rtcsp{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}</style>
+  </div>
 
-  <script src="js/avatar.js?v=V77.5" defer></script>
-  <script src="js/app.js?v=V77.5" defer></script>
+  <script src="js/combobox.js?v=V78" defer></script>
+  <script src="js/avatar.js?v=V78" defer></script>
+  <script src="js/app.js?v=V78" defer></script>
 </body>
 </html>
