@@ -1339,6 +1339,23 @@
       document.body.dataset.aspectRatio = String(Number((w / Math.max(h, 1)).toFixed(2)));
     }
 
+    /** V79: kartu Pelayanan di dashboard menuju halaman yang memuat datanya. */
+    function dashGo_(target, meta) {
+      const tabs = { patients: 'patients', schedule: 'schedules', supervision: 'supervision', billing: 'billing' };
+      const tab = tabs[target];
+      if (!tab) return;
+      if (!(getNavItemsForRole(STATE.user.activeRole) || []).some(n => n.id === tab)) return;
+      if (target === 'billing') {
+        const m = meta || {};
+        STATE.pkgScope = Number(m.packages || 0) > 0 ? 'unpaid' : 'all';
+        STATE.pkgSearch = '';
+        if (STATE.pagination && STATE.pagination.pkgSummary) { STATE.pagination.pkgSummary.page = 1; STATE.pagination.pkgSummary.search = ''; }
+        STATE.fold = STATE.fold || {};
+        if (Number(m.charges || 0) > 0) STATE.fold.charges = true;
+      }
+      navigateTab(tab);
+    }
+
     function navigateTab(tabId) {
       // V67: pindah menu mengembalikan daftar ke tampilan ringkas per pasien
       if (STATE.activeTab !== tabId) { STATE.packagePatient = null; STATE.schedulePatient = null; STATE.patientDetail = null; STATE.pubPatient = null; }
@@ -1578,8 +1595,9 @@
       ];
       const metricsHtml = Array.isArray(d.metrics) ? d.metrics.map((m, idx) => {
         const st = kpiStyles[idx % kpiStyles.length];
+        const goTarget_ = m.target ? ` role="button" tabindex="0" data-go="${escapeHtml(m.target)}" aria-label="${escapeHtml(m.label)}: buka halaman terkait" onclick="dashGo_('${escapeHtml(m.target)}', ${escapeHtml(JSON.stringify(m.meta || {}))})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();dashGo_('${escapeHtml(m.target)}', ${escapeHtml(JSON.stringify(m.meta || {}))})}"` : '';
         return `
-          <div class="saas-card rtc-kpi-card rtc-kpi" style="--kpi-bg:${st.bg};--kpi-fg:${st.fg};">
+          <div class="saas-card rtc-kpi-card rtc-kpi${m.target ? ' rtc-kpi-click' : ''}" style="--kpi-bg:${st.bg};--kpi-fg:${st.fg};"${goTarget_}>
             <span class="rtc-kpi-ico"><i data-lucide="${st.icon}" class="w-5 h-5"></i></span>
             <div class="rtc-kpi-val">${escapeHtml(m.value)}</div>
             <div class="rtc-kpi-label">${escapeHtml(m.label)}</div>
@@ -1906,10 +1924,10 @@
       const cur = pk.find(p => String(p.id) === selId) || pk[0] || { session_count: 4 };
       const total = c && !pk.some(p => String(p.id) === selId) ? Number(c.total) : Number(cur.session_count);
       const usedOpts = Array.from({ length: Math.max(1, total) }, (_, i) => `<option value="${i}" ${c && Number(c.carryover_used) === i ? 'selected' : ''}>${i} sesi</option>`).join('');
-      const opts = pk.length === 0 ? '<option value="">Tidak ada paket 1x/4x aktif di katalog</option>' : pk.map(p => `<option value="${escapeHtml(p.id)}" data-count="${Number(p.session_count)}" data-price="${Number(p.price)}" ${String(p.id) === selId ? 'selected' : ''}>${escapeHtml(p.name)} — ${legacyFmtRp_(p.price)}</option>`).join('');
+      const opts = pk.length === 0 ? '<option value="">Tidak ada paket 4x aktif di katalog</option>' : pk.map(p => `<option value="${escapeHtml(p.id)}" data-count="${Number(p.session_count)}" data-price="${Number(p.price)}" ${String(p.id) === selId ? 'selected' : ''}>${escapeHtml(p.name)} — ${legacyFmtRp_(p.price)}</option>`).join('');
       return `<div class="space-y-3">${legacyBackBtn_()}
         <div class="text-sm font-bold text-slate-900">${c ? 'Ubah Saldo Awal Paket (Owner)' : 'Buat Saldo Awal Paket'}</div>
-        <div class="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">Saldo awal = <strong>sisa sesi</strong> paket yang masih berjalan di hard copy. Hanya paket katalog 1x atau 4x. Tidak ditagih, tidak membuat pendapatan, dan tidak ada fee terapis untuk sesi yang sudah terpakai sebelum pindah.</div>
+        <div class="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">Saldo awal = <strong>sisa sesi</strong> paket yang masih berjalan di hard copy. Hanya paket 4x. Tidak ditagih, tidak membuat pendapatan, dan tidak ada fee terapis untuk sesi yang sudah terpakai sebelum pindah.</div>
         <form onsubmit="handleLegacyCarrySubmit(event)" class="space-y-3">
           <div><label class="${lbl}">Paket Katalog *</label><select id="lg-cpkg" onchange="legacyCarryPkgChange_()" class="${inp}" ${real > 0 ? 'disabled' : ''}>${opts}</select>${real > 0 ? '<p class="text-[11px] text-amber-700 mt-1">Paket tidak dapat diganti karena sudah ada sesi yang terpotong di aplikasi.</p>' : ''}</div>
           <div><label class="${lbl}">Sesi yang Sudah Terpakai Sebelum Pindah *</label><select id="lg-cused" onchange="legacyCarryPkgChange_()" class="${inp}">${usedOpts}</select>
@@ -2058,7 +2076,7 @@
     function regCarryBlockHtml_() {
       return `<div id="pt-carry-wrap" class="hidden space-y-2 p-3 rounded-xl border border-violet-200 bg-violet-50/40">
         <div class="text-xs font-bold text-violet-900">Paket Berjalan (Pindahan) — opsional</div>
-        <p class="text-[11px] text-slate-600">Isi bila pasien membawa paket yang masih berjalan (contoh: paket 4x, sudah terpakai 2x → sisa 2 sesi). Hanya paket katalog 1x/4x. Tidak ditagih dan tidak masuk pendapatan.</p>
+        <p class="text-[11px] text-slate-600">Isi bila pasien membawa paket yang masih berjalan (contoh: paket 4x, sudah terpakai 2x → sisa 2 sesi). Hanya paket 4x (paket 1x dilakukan langsung sebelum pertemuan, bukan sebagai paket berjalan). Tidak ditagih dan tidak masuk pendapatan.</p>
         ${REG_CARRY_SERVICES_.map(([c, n]) => `<div id="pt-carry-${c}" class="hidden p-2.5 rounded-xl border border-violet-200 bg-white space-y-1.5">
           <div class="text-[11px] font-semibold text-slate-800">${n}</div>
           <select id="pt-carry-pkg-${c}" onchange="regCarryPkgChange_('${c}')" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white"><option value="">Tidak ada paket berjalan</option></select>
@@ -3153,7 +3171,7 @@
                   <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(t.full_name || '-')} <span style="color:#92400e;font-size:10px;">(Admin)</span></td>
                   <td style="padding:8px;border-bottom:1px solid #e2e8f0;font-size:11px;">Gaji Pokok ${formatRupiah(ad.base)} • Kehadiran ${formatRupiah(ad.attendance_total)} • Over Time ${formatRupiah(ad.ot_total)}</td>
                   <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">-</td>
-                  <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">${Number(ad.attendance_days || 0)} hari hadir / ${Number(ad.ot_hours || 0)} jam OT</td>
+                  <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">${Number(ad.attendance_days || 0)} hari hadir (${Number(ad.attendance_days_weekday || 0)} weekday, ${Number(ad.attendance_days_weekend || 0)} weekend) / ${Number(ad.ot_hours || 0)} jam OT</td>
                   <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;">${formatRupiah(t.total_fee || 0)}</td>
                 </tr>`;
               }
@@ -4852,6 +4870,7 @@
             <div class="grid grid-cols-2 gap-2">
               ${pkg.remaining_balance > 0 ? `<button onclick="openRecordPaymentModal('${pkg.id}', ${jsq(pkg.purchase_code)}, ${pkg.remaining_balance}, ${pkg.session_count_snapshot}, ${pkg.payment_count})" class="px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">Bayar</button>` : ''}
               <button onclick="openEditPackagePurchaseModal(${idx})" class="px-3 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold rounded-lg">Edit</button>
+              <button onclick="closeModal(); openPackageCorrectionModal('${pkg.id}')" class="px-3 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold rounded-lg">Koreksi Paket</button>
               ${role === 'owner' ? `<button onclick="closeModal(); handleDeletePackagePurchase('${pkg.id}', ${jsq(pkg.purchase_code)})" class="px-3 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-lg">Hapus</button>` : ''}
             </div>` : ''}
         </div>`);
@@ -5816,6 +5835,7 @@
         const recap = (feeRes && feeRes.success && feeRes.data && Array.isArray(feeRes.data.therapistRecap)) ? feeRes.data.therapistRecap : [];
         const monthlyAcc = (feeRes && feeRes.success && feeRes.data && Array.isArray(feeRes.data.monthlyAccumulation)) ? feeRes.data.monthlyAccumulation : [];
         STATE.latestTherapistRecap = recap;
+        STATE.latestExcludedFees = (feeRes && feeRes.data && feeRes.data.excludedFees) || null;
         STATE.feeReportData = (feeRes && feeRes.success && feeRes.data) ? feeRes.data : null;
         if (STATE.feeReportData && Array.isArray(STATE.feeReportData.tariffYears) && STATE.feeReportData.tariffYears.length && !(STATE.tariffYears || []).length) STATE.tariffYears = STATE.feeReportData.tariffYears.map(String);
         applyTariffYearRates_();
@@ -6826,6 +6846,73 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
       }
     }
 
+    /* ---------- V79: koreksi paket (salah paket / salah paket yang terlaksana) — Owner & Admin ---------- */
+    async function openPackageCorrectionModal(purchaseId) {
+      openModal('Koreksi Paket Terapi', '<div class="p-4 text-xs text-slate-500">Memuat data koreksi...</div>', { size: 'lg' });
+      const res = await callServer('getPackageCorrectionContext', { token: STATE.token, purchase_id: purchaseId });
+      if (!res || !res.success) { closeModal(); showToast((res && res.message) || 'Gagal memuat data koreksi.', 'error'); return; }
+      const d = res.data, p = d.purchase;
+      STATE.pkgCorr = d;
+      const planOpts = d.catalog.filter(c => !c.is_current).map(c => `<option value="${escapeHtml(c.id)}" ${c.session_count < p.sessions_used ? 'disabled' : ''}>${escapeHtml(c.name)} — ${c.session_count} sesi — ${formatRupiah(c.price)}${c.session_count < p.sessions_used ? ' (kurang dari sesi terpakai)' : ''}</option>`).join('');
+      const usageRows = d.usages.length === 0 ? '<p class="text-[11px] text-slate-500">Belum ada pemakaian sesi pada paket ini.</p>' : d.usages.map((u, i) => `
+        <div class="p-2.5 rounded-xl border border-slate-200 bg-white space-y-1.5">
+          <div class="text-xs font-semibold text-slate-800">${escapeHtml(u.label)}${u.therapist ? ` <span class="font-normal text-slate-500">• ${escapeHtml(u.therapist)}</span>` : ''}</div>
+          <div class="flex flex-col sm:flex-row gap-1.5">
+            <select id="pc-use-${i}" class="flex-1 px-2.5 py-2 text-xs rounded-lg border border-slate-200 bg-white">
+              <option value="">Kembalikan ke sisa paket ini (batalkan pemotongan)</option>
+              ${d.move_targets.map(t => `<option value="${escapeHtml(t.id)}">Pindahkan ke ${escapeHtml(t.purchase_code)} — ${escapeHtml(t.name)} (sisa ${t.remaining})</option>`).join('')}
+            </select>
+            <button type="button" onclick="submitPackageUsageCorrection(${i})" class="rtc-touch-btn px-3 py-2 bg-slate-900 text-white text-xs font-semibold rounded-lg whitespace-nowrap">Terapkan</button>
+          </div>
+        </div>`).join('');
+      openModal('Koreksi Paket Terapi', `
+        <div class="space-y-3">
+          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-0.5">
+            <div class="font-bold text-slate-900">${escapeHtml(p.package_name)} (${escapeHtml(p.service_code)}) <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200">${escapeHtml(p.purchase_code)}</span></div>
+            <div>${escapeHtml(p.patient_name)} (${escapeHtml(p.rm_number)})</div>
+            <div>Sesi terpakai <strong>${p.sessions_used}/${p.session_count}</strong> • Terbayar <strong>${formatRupiah(p.total_paid)}</strong> / ${formatRupiah(p.price)}</div>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Alasan koreksi * <span class="font-normal text-slate-500">(tercatat di log audit)</span></label>
+            <input type="text" id="pc-reason" maxlength="200" placeholder="Contoh: Salah pilih paket 1x, seharusnya paket 4x" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
+          </div>
+          <div class="space-y-1.5 p-3 rounded-xl border border-amber-200 bg-amber-50/40">
+            <div class="text-xs font-bold text-amber-900">A. Salah menentukan paket — ganti paket</div>
+            <p class="text-[11px] text-slate-600">Sesi yang sudah terpakai tetap tercatat. Pembayaran yang sudah masuk tidak diubah; status lunas dihitung ulang terhadap harga paket pengganti.</p>
+            ${planOpts ? `<select id="pc-pkg" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white"><option value="">Pilih paket pengganti...</option>${planOpts}</select>
+            <button type="button" onclick="submitPackagePlanCorrection('${escapeHtml(p.id)}')" class="rtc-touch-btn w-full py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-xl">Ganti Paket</button>` : '<p class="text-[11px] text-slate-500">Tidak ada paket lain untuk layanan ini di katalog.</p>'}
+          </div>
+          <div class="space-y-1.5 p-3 rounded-xl border border-slate-200 bg-slate-50/60">
+            <div class="text-xs font-bold text-slate-900">B. Salah paket yang terlaksana — koreksi pemakaian sesi</div>
+            <p class="text-[11px] text-slate-600">Pindahkan pemotongan sesi ke paket lain milik layanan yang sama, atau kembalikan ke sisa paket ini.</p>
+            ${usageRows}
+          </div>
+        </div>`, { size: 'lg' });
+      refreshIcons();
+    }
+
+    async function submitPackagePlanCorrection(purchaseId) {
+      const reason = (document.getElementById('pc-reason') || {}).value || '';
+      const pkg = (document.getElementById('pc-pkg') || {}).value || '';
+      if (reason.trim().length < 5) { showToast('Isi alasan koreksi (minimal 5 karakter).', 'error'); return; }
+      if (!pkg) { showToast('Pilih paket pengganti.', 'error'); return; }
+      if (!(await confirmDialog('Ganti paket pada pembelian ini? Sesi terpakai dan pembayaran tetap; status lunas dihitung ulang.'))) return;
+      const res = await callServer('correctPackagePurchasePlan', { token: STATE.token, purchase_id: purchaseId, package_id: pkg, reason: reason.trim() });
+      showToast((res && res.message) || 'Selesai.', res && res.success ? 'success' : 'error');
+      if (res && res.success) { closeModal(); renderActiveTabContent(); }
+    }
+
+    async function submitPackageUsageCorrection(i) {
+      const d = STATE.pkgCorr; if (!d || !d.usages[i]) return;
+      const reason = (document.getElementById('pc-reason') || {}).value || '';
+      if (reason.trim().length < 5) { showToast('Isi alasan koreksi (minimal 5 karakter).', 'error'); return; }
+      const target = (document.getElementById('pc-use-' + i) || {}).value || '';
+      if (!(await confirmDialog(target ? 'Pindahkan pemakaian sesi ini ke paket yang dipilih?' : 'Kembalikan pemakaian sesi ini ke sisa paket?'))) return;
+      const res = await callServer('movePackageSessionUsage', { token: STATE.token, usage_id: d.usages[i].usage_id, target_purchase_id: target, reason: reason.trim() });
+      showToast((res && res.message) || 'Selesai.', res && res.success ? 'success' : 'error');
+      if (res && res.success) { closeModal(); renderActiveTabContent(); }
+    }
+
     function openEditPackagePurchaseModal(idx) {
       const pkg = (STATE.latestPackagePurchases || [])[idx];
       if (!pkg) return;
@@ -7759,7 +7846,7 @@ const RTC_STANDARD_POSITIONS = [
               <span class="text-xs font-semibold text-slate-900">${escapeHtml(a.full_name)}</span>
               ${a.is_configured ? '' : '<span class="px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[10px] font-semibold">Belum diatur</span>'}
             </div>
-            <div class="text-[11px] text-slate-500 mt-0.5">Gaji Pokok <strong class="text-slate-800">${formatRupiah(a.base_salary)}</strong>/bulan • Kehadiran <strong class="text-slate-800">${formatRupiah(a.attendance_fee)}</strong>/hari hadir • Over Time <strong class="text-amber-700">${formatRupiah(a.overtime_fee)}</strong>/jam</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">Gaji Pokok <strong class="text-slate-800">${formatRupiah(a.base_salary)}</strong>/bulan • Kehadiran Weekday <strong class="text-slate-800">${formatRupiah(a.attendance_fee)}</strong>/hari • Weekend <strong class="text-slate-800">${formatRupiah(a.attendance_fee_weekend !== undefined ? a.attendance_fee_weekend : a.attendance_fee)}</strong>/hari • Over Time <strong class="text-amber-700">${formatRupiah(a.overtime_fee)}</strong>/jam</div>
             ${feeHistoryLine_('adm', a.employee_id)}
           </div>
           <div class="flex items-center gap-1 shrink-0">
@@ -7793,14 +7880,20 @@ const RTC_STANDARD_POSITIONS = [
             <label class="block text-xs font-semibold text-slate-700 mb-1">Pilih Pegawai Admin *</label>
             <select id="ac-emp" onchange="syncAdminCompDefaults_()" required data-live-search="Ketik nama admin untuk mencari..." class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white">${options}</select>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Gaji Pokok / bulan (Rp) *</label>
               <input type="number" inputmode="numeric" id="ac-base" required min="0" value="0" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
             </div>
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Kehadiran / hari (Rp) *</label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Kehadiran Weekday / hari (Rp) *</label>
               <input type="number" inputmode="numeric" id="ac-att" required min="0" value="0" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
+              <p class="text-[10px] text-slate-500 mt-0.5">Senin–Jumat</p>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Kehadiran Weekend / hari (Rp) *</label>
+              <input type="number" inputmode="numeric" id="ac-att-we" required min="0" value="0" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
+              <p class="text-[10px] text-slate-500 mt-0.5">Sabtu–Minggu</p>
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Over Time / jam (Rp) *</label>
@@ -7809,7 +7902,7 @@ const RTC_STANDARD_POSITIONS = [
           </div>
           <ul class="text-[11px] text-slate-600 space-y-1 bg-slate-50 border border-slate-200 rounded-xl p-3 list-disc pl-6">
             <li><strong>Gaji Pokok</strong>: diberikan 1x setiap bulan, tidak dipengaruhi kehadiran.</li>
-            <li><strong>Kehadiran</strong>: diberikan untuk setiap hari admin hadir (hari yang memiliki layanan selesai; dapat dikoreksi Owner).</li>
+            <li><strong>Kehadiran</strong>: diberikan untuk setiap hari admin hadir (hari yang memiliki layanan selesai; dapat dikoreksi Owner). Nominal <strong>Weekday</strong> (Senin–Jumat) dan <strong>Weekend</strong> (Sabtu–Minggu) dipisah.</li>
             <li><strong>Over Time</strong>: jika jam kerja (pasien pertama s.d. pasien terakhir) lebih dari ${freeH} jam, lembur dihitung per jam mulai jam kerja ke-${freeH + 1}.</li>
           </ul>
           ${tariffYearNote_()}
@@ -7825,6 +7918,7 @@ const RTC_STANDARD_POSITIONS = [
       const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || 0; };
       set('ac-base', found ? found.base_salary : 0);
       set('ac-att', found ? found.attendance_fee : 0);
+      set('ac-att-we', found ? (found.attendance_fee_weekend !== undefined ? found.attendance_fee_weekend : found.attendance_fee) : 0);
       set('ac-ot', found ? found.overtime_fee : 0);
     }
 
@@ -7839,6 +7933,7 @@ const RTC_STANDARD_POSITIONS = [
         service_code: 'ADMIN',
         fee_per_session: document.getElementById('ac-base').value,
         attendance_fee: document.getElementById('ac-att').value,
+        attendance_fee_weekend: document.getElementById('ac-att-we').value,
         no_show_fee: document.getElementById('ac-ot').value
       });
       if (res && res.success) {
@@ -7872,7 +7967,7 @@ const RTC_STANDARD_POSITIONS = [
       }
       const mb = (r.monthly_breakdown || []).find(x => String(x.year_month) === ym);
       if (!mb) return { isAdmin: isAdmin, fee: 0, sessions: 0, noshow: 0, admin: null, chips: [], empty: true };
-      const a = mb.admin ? { base_total: mb.admin.base, attendance_days: mb.admin.attendance_days, attendance_total: mb.admin.attendance_total, ot_hours: mb.admin.ot_hours, ot_total: mb.admin.ot_total, total: mb.admin.total } : null;
+      const a = mb.admin ? { base_total: mb.admin.base, attendance_days: mb.admin.attendance_days, attendance_days_weekday: mb.admin.attendance_days_weekday, attendance_days_weekend: mb.admin.attendance_days_weekend, attendance_total: mb.admin.attendance_total, ot_hours: mb.admin.ot_hours, ot_total: mb.admin.ot_total, total: mb.admin.total } : null;
       return {
         isAdmin: isAdmin, fee: Number(mb.total_fee || 0), sessions: Number(mb.completed_sessions || 0), noshow: Number(mb.noshow_sessions || 0), admin: a,
         chips: Object.keys(mb.services_by_code || {}).filter(c => c !== 'ADMIN').map(c => {
@@ -7885,7 +7980,7 @@ const RTC_STANDARD_POSITIONS = [
 
     function adminLine_(a) {
       if (!a) return '';
-      return 'Gaji Pokok ' + formatRupiah(a.base_total) + ' • Kehadiran ' + Number(a.attendance_days || 0) + ' hari (' + formatRupiah(a.attendance_total) + ') • Over Time ' + Number(a.ot_hours || 0) + ' jam (' + formatRupiah(a.ot_total) + ')';
+      return 'Gaji Pokok ' + formatRupiah(a.base_total) + ' • Kehadiran ' + Number(a.attendance_days || 0) + ' hari' + (a.attendance_days_weekend !== undefined ? ' (' + Number(a.attendance_days_weekday || 0) + ' weekday, ' + Number(a.attendance_days_weekend || 0) + ' weekend)' : '') + ' (' + formatRupiah(a.attendance_total) + ') • Over Time ' + Number(a.ot_hours || 0) + ' jam (' + formatRupiah(a.ot_total) + ')';
     }
 
     function feeRecapInnerHtml_() {
@@ -7940,6 +8035,7 @@ const RTC_STANDARD_POSITIONS = [
           <div>
             <h2 class="text-sm font-bold text-slate-900">Rekap Fee Terapis & Admin</h2>
             <p class="hidden lg:block text-[11px] text-slate-500">Pilih bulan untuk melihat total fee bulan tersebut, atau keseluruhan. Admin: Gaji Pokok + Kehadiran + Over Time.</p>
+            <p class="text-[11px] text-emerald-800 mt-0.5">Fee hanya dihitung untuk layanan yang sudah terlaksana (jadwal berstatus selesai).${(STATE.latestExcludedFees && Number(STATE.latestExcludedFees.not_completed) > 0) ? ' <span class="text-amber-700 font-semibold">' + Number(STATE.latestExcludedFees.not_completed) + ' catatan fee dari jadwal yang belum terlaksana tidak ikut direkap.</span>' : ''}</p>
           </div>
           <div class="flex flex-wrap items-center gap-2 shrink-0">
             <select id="fee-recap-month" onchange="setFeeRecapMonth(this.value)" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white font-semibold text-slate-800" aria-label="Pilih bulan rekap fee">${options}</select>
@@ -7963,6 +8059,7 @@ const RTC_STANDARD_POSITIONS = [
       const res = await callServer('getOwnerFinancialAndFeeReport', { token: STATE.token }).catch(() => null);
       if (res && res.success && res.data) {
         STATE.latestTherapistRecap = res.data.therapistRecap || [];
+        STATE.latestExcludedFees = res.data.excludedFees || null;
         STATE.feeReportData = res.data;
         applyTariffYearRates_();
         STATE.latestMonthlyFeeAccumulation = res.data.monthlyAccumulation || [];
@@ -7990,21 +8087,21 @@ const RTC_STANDARD_POSITIONS = [
       const sel = ym === 'ALL' ? null : months.find(m => m.year_month === ym);
       const t = tr.admin_totals || {};
       const sum = sel
-        ? { base: sel.base, days: sel.attendance_days, att: sel.attendance_total, oth: sel.ot_hours, ot: sel.ot_total, total: sel.total }
-        : { base: t.base_total || 0, days: t.attendance_days || 0, att: t.attendance_total || 0, oth: t.ot_hours || 0, ot: t.ot_total || 0, total: t.total || 0 };
+        ? { base: sel.base, days: sel.attendance_days, wd: sel.attendance_days_weekday || 0, we: sel.attendance_days_weekend || 0, att: sel.attendance_total, oth: sel.ot_hours, ot: sel.ot_total, total: sel.total }
+        : { base: t.base_total || 0, days: t.attendance_days || 0, wd: t.attendance_days_weekday || 0, we: t.attendance_days_weekend || 0, att: t.attendance_total || 0, oth: t.ot_hours || 0, ot: t.ot_total || 0, total: t.total || 0 };
       const years = Array.from(new Set(months.map(m => m.year_month.slice(0, 4)))).sort().reverse();
       const opts = '<option value="ALL"' + (ym === 'ALL' ? ' selected' : '') + '>Keseluruhan</option>' + years.map(y => `<optgroup label="Tahun ${y}">${months.filter(m => m.year_month.slice(0, 4) === y).map(m => `<option value="${m.year_month}" ${ym === m.year_month ? 'selected' : ''}>${escapeHtml(m.month_label)}</option>`).join('')}</optgroup>`).join('');
       const card = (label, val, sub, cls) => `<div class="p-2.5 rounded-xl border border-slate-200 bg-white"><div class="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">${label}</div><div class="text-sm font-bold ${cls || 'text-slate-900'} mt-0.5">${val}</div><div class="text-[10px] text-slate-500">${sub}</div></div>`;
       const daysHtml = !sel ? `<div class="space-y-1.5">${months.map(m => `
           <button type="button" onclick="setAdminDetailMonth('${m.year_month}')" class="w-full text-left p-2.5 rounded-lg border border-slate-100 bg-white hover:bg-slate-50 flex items-center justify-between gap-2 text-xs">
-            <div><span class="font-semibold text-slate-800">${escapeHtml(m.month_label)}</span><span class="text-slate-500"> • ${m.attendance_days} hari hadir • ${m.ot_hours} jam OT</span></div>
+            <div><span class="font-semibold text-slate-800">${escapeHtml(m.month_label)}</span><span class="text-slate-500"> • ${m.attendance_days} hari hadir (${m.attendance_days_weekday || 0} weekday, ${m.attendance_days_weekend || 0} weekend) • ${m.ot_hours} jam OT</span></div>
             <span class="font-bold text-emerald-700">${formatRupiah(m.total)}</span>
           </button>`).join('') || '<p class="text-xs text-slate-400">Belum ada data.</p>'}</div>`
         : `<div class="divide-y divide-slate-100 border border-slate-100 rounded-xl bg-white">${sel.days.length === 0 ? '<div class="p-3 text-xs text-slate-400">Belum ada hari kerja tercatat pada bulan ini.</div>' : sel.days.map(d => `
           <div class="p-2.5 flex items-center justify-between gap-2 ${d.present ? '' : 'bg-slate-50 opacity-80'}">
             <div class="min-w-0">
               <div class="text-xs font-semibold text-slate-900">${escapeHtml(dayLabel_(d.date))}
-                <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${d.source === 'MANUAL' ? 'bg-violet-50 text-violet-700 border border-violet-200' : 'bg-slate-100 text-slate-600'}">${d.source === 'MANUAL' ? 'Dikoreksi' : 'Otomatis'}</span>
+                ${d.weekend ? '<span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200">Weekend</span>' : ''}<span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${d.source === 'MANUAL' ? 'bg-violet-50 text-violet-700 border border-violet-200' : 'bg-slate-100 text-slate-600'}">${d.source === 'MANUAL' ? 'Dikoreksi' : 'Otomatis'}</span>
                 ${d.present ? '' : '<span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">Tidak dihitung</span>'}
               </div>
               <div class="text-[11px] text-slate-500">${d.start ? escapeHtml(d.start + '–' + d.end) + ' (' + durLabel_(d.minutes) + ')' : 'Jam kerja tidak tercatat'}${d.present && d.ot_hours > 0 ? ' • <strong class="text-amber-700">Lembur ' + d.ot_hours + ' jam</strong>' : ''}</div>
@@ -8025,7 +8122,7 @@ const RTC_STANDARD_POSITIONS = [
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
             ${card('Gaji Pokok', formatRupiah(sum.base), ym === 'ALL' ? 'seluruh bulan' : '1x per bulan')}
-            ${card('Kehadiran', formatRupiah(sum.att), sum.days + ' hari hadir')}
+            ${card('Kehadiran', formatRupiah(sum.att), sum.days + ' hari hadir • ' + sum.wd + ' weekday, ' + sum.we + ' weekend')}
             ${card('Over Time', formatRupiah(sum.ot), sum.oth + ' jam lembur')}
             ${card('Total', formatRupiah(sum.total), ym === 'ALL' ? 'keseluruhan' : escapeHtml(sel ? sel.month_label : ''), 'text-emerald-700')}
           </div>
@@ -8295,9 +8392,10 @@ const RTC_STANDARD_POSITIONS = [
     /* =====================================================================
      * E. DASHBOARD OWNER — KLASTER PELAYANAN + KLASTER CASH FLOW
      * ===================================================================== */
-    function kpiCardHtml_(label, value, sub, accent, icon, cls, valueCls) {
+    function kpiCardHtml_(label, value, sub, accent, icon, cls, valueCls, target, meta) {
+      const go_ = target ? ` role="button" tabindex="0" data-go="${escapeHtml(target)}" aria-label="${escapeHtml(label)}: buka halaman terkait" onclick="dashGo_('${escapeHtml(target)}', ${escapeHtml(JSON.stringify(meta || {}))})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();dashGo_('${escapeHtml(target)}', ${escapeHtml(JSON.stringify(meta || {}))})}"` : '';
       return `
-        <div class="saas-card rtc-kpi-card rtc-kpi ${cls || ''}" style="--kpi-bg:${accent}22;--kpi-fg:${accent};">
+        <div class="saas-card rtc-kpi-card rtc-kpi ${cls || ''}${target ? ' rtc-kpi-click' : ''}" style="--kpi-bg:${accent}22;--kpi-fg:${accent};"${go_}>
           <span class="rtc-kpi-ico"><i data-lucide="${icon}" class="w-5 h-5"></i></span>
           <div class="rtc-kpi-val ${valueCls || ''}">${escapeHtml(value)}</div>
           <div class="rtc-kpi-label">${escapeHtml(label)}</div>
@@ -8321,7 +8419,7 @@ const RTC_STANDARD_POSITIONS = [
       const d = od.d || {};
       const accents = ['#0284c7', '#0d9488', '#d97706', '#e11d48'];
       const icons = ['users', 'calendar-check', 'clipboard-check', 'receipt'];
-      const kpis = (d.metrics || []).map((m, i) => kpiCardHtml_(m.label, String(m.value), escapeHtml(m.sub || ''), accents[i % 4], icons[i % 4])).join('');
+      const kpis = (d.metrics || []).map((m, i) => kpiCardHtml_(m.label, String(m.value), escapeHtml(m.sub || ''), accents[i % 4], icons[i % 4], '', '', m.target, m.meta)).join('');
       const today = Array.isArray(d.todayAppointments) ? d.todayAppointments : [];
       const todayHtml = today.length === 0 ? '' : `
         <div class="saas-card mt-3 overflow-hidden">

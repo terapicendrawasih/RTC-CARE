@@ -1,11 +1,11 @@
 /* ============================================================================
- * RTC CARE — Service Worker (V78)
+ * RTC CARE — Service Worker (V79)
  * Tujuan: syarat PWA + buka cepat + cangkang aplikasi tetap terbuka saat offline.
  * DATA KLINIS TIDAK PERNAH DISIMPAN DI SINI: permintaan ke Google Apps Script
  * (script.google.com) dan semua permintaan non-GET dilewatkan langsung ke jaringan.
  * Naikkan VERSION setiap rilis agar cache lama dibuang.
  * ============================================================================ */
-const VERSION = 'V78';
+const VERSION = 'V79';
 const CACHE = 'rtc-care-' + VERSION;
 const FONT_CACHE = 'rtc-care-fonts';
 const CORE = [
@@ -19,6 +19,7 @@ const CORE = [
   './css/avatar.css?v=' + VERSION,
   './css/combobox.css?v=' + VERSION,
   './css/ui78.css?v=' + VERSION,
+  './css/ui79.css?v=' + VERSION,
   './js/config.js?v=' + VERSION,
   './js/icons.js?v=' + VERSION,
   './js/pwa.js?v=' + VERSION,

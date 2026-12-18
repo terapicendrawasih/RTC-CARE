@@ -1,0 +1,6 @@
+/* RTC CARE V79 — kartu dashboard dapat diklik */
+.rtc-kpi-click{cursor:pointer;transition:transform .12s ease,box-shadow .12s ease}
+.rtc-kpi-click:hover{box-shadow:0 4px 14px rgba(15,23,42,.10)}
+.rtc-kpi-click:active{transform:scale(.985)}
+.rtc-kpi-click:focus-visible{outline:2px solid #0369a1;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.rtc-kpi-click{transition:none}}
