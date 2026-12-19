@@ -467,7 +467,19 @@
         var nw = reg.installing; if (!nw) return;
         nw.addEventListener('statechange', function () { if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdate(reg); });
       });
-      document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { try { reg.update().catch(function () {}); } catch (e) {} } });
+      var hiddenAt = 0;
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+        try { reg.update().catch(function () {}); } catch (e) {}
+        // V80.1: perangkat tidak boleh tertinggal versi. Bila pembaruan sudah siap dan aplikasi baru kembali dari latar belakang
+        // (>45 dtk) saat tidak ada isian/dialog terbuka, pembaruan diterapkan otomatis.
+        setTimeout(function () {
+          var busy = (typeof window.rtcUiBusy_ === 'function') ? window.rtcUiBusy_() : false;
+          if (reg.waiting && navigator.serviceWorker.controller && hiddenAt && Date.now() - hiddenAt > 45000 && !busy) {
+            userWantsReload = true; reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          }
+        }, 4000);
+      });
     }).catch(function () {});
     var reloaded = false;
     navigator.serviceWorker.addEventListener('controllerchange', function () {

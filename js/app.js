@@ -151,7 +151,7 @@
     /* V76: "warm hit" — daftar yang baru saja di-prefetch (<= 45 dtk) dipakai langsung tanpa panggilan server. Cache dibuang pada
        setiap tulis (rcClear_), jadi data tidak pernah basi setelah perubahan oleh pengguna ini. */
     const WARM_FN = { getPatients: 1, getPublicationSummaryByPatient: 1, getScheduleSummaryByPatient: 1, getPackageSummaryByPatient: 1 };
-    const WARM_TTL = 45000;
+    const WARM_TTL = 20000;
     function callServer(functionName, payload, opts) {
       opts = opts || {};
       if (!READ_FN.test(functionName) || opts.noDedupe) return callServerRaw_(functionName, payload, opts);
@@ -207,6 +207,7 @@
               }
               if (!env || typeof env !== 'object') { fail(new Error('Respons server tidak dikenali.')); return; }
               if (typeof env.ms === 'number') { PERF_LOG.calls++; PERF_LOG.lastMs = env.ms; PERF_LOG.avgServerMs = Math.round((PERF_LOG.avgServerMs * (PERF_LOG.calls - 1) + env.ms) / PERF_LOG.calls); if (env.ms > 4000) PERF_LOG.slow++; }
+              if (env.v) { try { versionCheck_(env.v); } catch (e) {} }
               if (env.ok === false) { fail(new Error(env.error || 'Terjadi kesalahan di server.')); return; }
               done = true; clearTimeout(timer); resolve(env.result);
             }).catch(fail);
@@ -241,7 +242,7 @@
      * hanya digambar ulang bila isinya berubah. Setiap TULIS yang berhasil (callServer non-get*) mengosongkan seluruh cache,
      * jadi data tidak pernah basi setelah perubahan oleh pengguna ini.
      */
-    const RC = { map: new Map(), ttl: 300000, max: 60, epoch: 0 };
+    const RC = { map: new Map(), ttl: 120000, max: 60, epoch: 0 };   // V80.1: 2 menit (sebelumnya 5) agar perubahan dari perangkat lain cepat terlihat
     function rcKey_(fn, payload) {
       const q = Object.assign({}, payload || {}); delete q.token;
       return fn + '|' + String(STATE.token || '').slice(-10) + '|' + (STATE.user ? STATE.user.activeRole : '') + '|' + JSON.stringify(q);
@@ -293,7 +294,7 @@
      * ganti peran, dan logout (via rcClear_), sehingga tidak pernah menampilkan data basi setelah perubahan oleh pengguna ini.
      * Disimpan di MEMORI saja (bukan localStorage): data pasien tidak tertinggal di perangkat.
      */
-    const SNAP = { map: new Map(), ttl: 600000, max: 14 };
+    const SNAP = { map: new Map(), ttl: 120000, max: 14 };
     function subKey_(v) { if (!v) return ''; if (typeof v !== 'object') return String(v); return String(v.id || v.patient_id || v.enrollment_id || JSON.stringify(v).slice(0, 60)); }
     function snapKey_() {
       const u = STATE.user; if (!u || !STATE.token) return '';
@@ -1244,7 +1245,7 @@
                 <div class="flex items-center gap-1 shrink-0">
                   ${roleBtn}
                   ${(window.RTC_PWA && RTC_PWA.installBtnHtml('hdr')) || ''}
-                  <button onclick="refreshCurrentView()" class="rtc-iconbtn rtc-only-desktop" title="Muat ulang data" aria-label="Muat ulang data"><i data-lucide="refresh-cw" class="w-[18px] h-[18px]"></i></button>
+                  <button onclick="refreshCurrentView()" class="rtc-iconbtn" title="Muat ulang data" aria-label="Muat ulang data"><i data-lucide="refresh-cw" class="w-[18px] h-[18px]"></i></button>
                   <button onclick="openAccountMenu()" class="rtc-iconbtn rtc-avatar-btn" title="Akun" aria-label="Menu akun ${escapeHtml(user.displayName)}" aria-haspopup="dialog">${avSpan_(initials)}</button>
                 </div>
               </div>
@@ -1325,6 +1326,52 @@
           <button onclick="closeModal(); openChangePasswordModal()" class="rtc-acct-item"><i data-lucide="key-round" class="w-5 h-5"></i><span>Ubah Kata Sandi</span></button>
           <button onclick="closeModal(); logout()" class="rtc-acct-item danger"><i data-lucide="log-out" class="w-5 h-5"></i><span>Keluar</span></button>
         </div>`);
+    }
+
+    /* ---------- V80.1: SINKRON ANTAR PERANGKAT (desktop, iOS, Android) ----------
+       Penyebab data berbeda antar perangkat: (1) cache baca 5-10 menit yang hanya dibuang oleh tulisan perangkat itu sendiri,
+       (2) tombol "Muat ulang data" hanya ada di desktop, (3) aplikasi yang dibuka kembali dari latar belakang tidak memeriksa
+       perubahan, (4) versi aplikasi/server bisa berbeda tanpa pemberitahuan. Perbaikan: cache 2 menit; muat ulang saat aplikasi
+       kembali terlihat (>20 dtk di latar belakang), saat koneksi kembali, dan senyap tiap 3 menit bila pengguna sedang diam;
+       tombol muat ulang tersedia di semua perangkat; peringatan bila versi server != versi aplikasi. */
+    const SYNC = { hiddenAt: 0, last: Date.now() };
+    function uiBusy_() {
+      const bd = document.getElementById('modal-backdrop');
+      if (bd && !bd.classList.contains('hidden')) return true;
+      if (document.getElementById('rtc-confirm') || document.getElementById('print-sheet')) return true;
+      const a = document.activeElement, tg = a && a.tagName;
+      return tg === 'INPUT' || tg === 'TEXTAREA' || tg === 'SELECT';
+    }
+    window.rtcUiBusy_ = uiBusy_;
+    function syncResume_() {
+      if (!STATE.token || !STATE.user) return;
+      const away = SYNC.hiddenAt ? Date.now() - SYNC.hiddenAt : 0;
+      if (away < 20000) return;
+      STATE.prefetch = null; rcClear_();
+      if (!uiBusy_()) renderActiveTabContent();
+    }
+    ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) { window.addEventListener(ev, function () { SYNC.last = Date.now(); }, { passive: true }); });
+    document.addEventListener('visibilitychange', function () { if (document.hidden) SYNC.hiddenAt = Date.now(); else syncResume_(); });
+    window.addEventListener('pageshow', function (e) { if (e.persisted) { SYNC.hiddenAt = SYNC.hiddenAt || (Date.now() - 60000); syncResume_(); } });
+    window.addEventListener('online', function () { if (STATE.token && STATE.user) { rcClear_(); if (!uiBusy_()) renderActiveTabContent(); } });
+    setInterval(function () {
+      if (document.hidden || !STATE.token || !STATE.user || navigator.onLine === false) return;
+      if (Date.now() - SYNC.last < 45000 || uiBusy_()) return;
+      const conn = (typeof navigator !== 'undefined' && navigator.connection) || {};
+      if (conn.saveData) return;
+      renderActiveTabContent();   // stale-while-revalidate: hanya menggambar ulang bila data di server berubah
+    }, 180000);
+    const VER_WARN = { shown: false };
+    function verNum_(v) { const m = /V(\d+)(?:\.(\d+))?/i.exec(String(v || '')); return m ? (+m[1]) * 100 + (+(m[2] || 0)) : 0; }
+    function versionCheck_(srvV) {
+      if (VER_WARN.shown) return;
+      const c = verNum_(APP_CONFIG.appVersion), sv = verNum_(srvV);
+      if (!c || !sv || Math.floor(c / 100) === Math.floor(sv / 100)) return;
+      VER_WARN.shown = true;
+      setTimeout(function () {
+        showToast(sv < c ? 'Server masih ' + srvV + ' sedangkan aplikasi ' + APP_CONFIG.appVersion + '. Owner: tempel Kode.gs terbaru ke Apps Script lalu Deploy > Kelola deployment > Versi baru.'
+                        : 'Ada versi aplikasi lebih baru (' + srvV + '). Tutup lalu buka lagi aplikasi, atau tekan Muat ulang bila muncul.', 'error');
+      }, 600);
     }
 
     function refreshCurrentView() {
@@ -4942,7 +4989,8 @@
               <button onclick="openNoShowOrCancelModal('${a.id}', ${jsq(a.patient_name)})" class="px-3 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg">No-Show / Batal</button>
             </div>` : '<div class="text-xs font-semibold text-emerald-700">✓ Sesi Tercatat</div>') : ''}
           ${(role === 'admin' || role === 'owner') && ['cancelled', 'no_show'].indexOf(String(a.status || '')) === -1 ? `
-            <button onclick="closeModal(); openApptTypeCorrectionModal('${a.id}')" class="w-full px-3 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold rounded-lg">Koreksi Jenis Tindakan (salah pilih ${a.is_assessment ? 'asesmen' : 'terapi'})</button>` : ''}
+            <button onclick="closeModal(); openApptTypeCorrectionModal('${a.id}')" class="w-full px-3 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold rounded-lg">Koreksi Jenis Tindakan (salah pilih ${a.is_assessment ? 'asesmen' : 'terapi'})</button>
+            <button onclick="closeModal(); handleDeleteAppointment('${a.id}')" class="w-full px-3 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-lg">Hapus Jadwal (hapus total lalu buat ulang)</button>` : ''}
         </div>`);
       refreshIcons();
     }
@@ -4966,15 +5014,15 @@
           <div class="text-xs text-slate-600 space-y-0.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
             <div class="${rem <= 0 ? 'text-rose-700 font-semibold' : ''}">Terpakai: <strong>${usedS}/${totS}</strong> sesi${rem <= 0 ? ' • paket habis' : ' • sisa ' + rem}</div>
             ${pkg.is_carryover
-              ? `<div class="text-violet-800">Saldo awal paket pindahan (terpakai ${Number(pkg.carryover_used) || 0} sesi sebelum pindah) • nilai sisa (estimasi) <strong>${formatRupiah(pkg.value_remaining_estimate)}</strong> • bukan tagihan/pendapatan. Dikelola di Rekam Lama.</div>`
+              ? `<div class="text-violet-800">Saldo awal paket pindahan (terpakai ${Number(pkg.carryover_used) || 0} sesi sebelum pindah) • nilai sisa (estimasi) <strong>${formatRupiah(pkg.value_remaining_estimate)}</strong> • bukan tagihan/pendapatan. Dapat dikoreksi atau dihapus di sini (Koreksi Paket / Hapus) atau dikelola di Rekam Lama.</div>`
               : `<div>Terbayar: <strong>${formatRupiah(pkg.total_paid)}</strong> / ${formatRupiah(pkg.price_snapshot)}${pkg.remaining_balance > 0 ? ` <span class="text-rose-600 font-semibold">• kurang ${formatRupiah(pkg.remaining_balance)}</span>` : ''}</div>`}
           </div>
-          ${canTransact && !pkg.is_carryover ? `
+          ${canTransact ? `
             <div class="grid grid-cols-2 gap-2">
-              ${pkg.remaining_balance > 0 ? `<button onclick="openRecordPaymentModal('${pkg.id}', ${jsq(pkg.purchase_code)}, ${pkg.remaining_balance}, ${pkg.session_count_snapshot}, ${pkg.payment_count})" class="px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">Bayar</button>` : ''}
-              <button onclick="openEditPackagePurchaseModal(${idx})" class="px-3 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold rounded-lg">Edit</button>
+              ${!pkg.is_carryover && pkg.remaining_balance > 0 ? `<button onclick="openRecordPaymentModal('${pkg.id}', ${jsq(pkg.purchase_code)}, ${pkg.remaining_balance}, ${pkg.session_count_snapshot}, ${pkg.payment_count})" class="px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">Bayar</button>` : ''}
+              ${!pkg.is_carryover ? `<button onclick="openEditPackagePurchaseModal(${idx})" class="px-3 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold rounded-lg">Edit</button>` : ''}
               ${isPaidPkg ? `<button onclick="closeModal(); openPackageCorrectionModal('${pkg.id}')" class="px-3 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold rounded-lg">Koreksi Paket</button>` : ''}
-              ${role === 'owner' ? `<button onclick="closeModal(); handleDeletePackagePurchase('${pkg.id}', ${jsq(pkg.purchase_code)}, ${usedS}, ${Number(pkg.total_paid) || 0})" class="px-3 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-lg">Hapus</button>` : ''}
+              ${role === 'owner' ? `<button onclick="closeModal(); handleDeletePackagePurchase('${pkg.id}', ${jsq(pkg.purchase_code)}, ${usedS}, ${Number(pkg.total_paid) || 0}, ${pkg.is_carryover ? 'true' : 'false'})" class="px-3 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-lg">Hapus</button>` : ''}
             </div>` : ''}
         </div>`);
       refreshIcons();
@@ -5007,7 +5055,30 @@
             <input type="text" id="atc-reason" maxlength="200" placeholder="Contoh: Salah memilih jenis tindakan, seharusnya sesi terapi" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
           </div>
           <button type="button" onclick="submitApptTypeCorrection()" class="rtc-touch-btn w-full py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-xl">Terapkan Koreksi</button>
+          <button type="button" onclick="closeModal(); handleDeleteAppointment('${apptId}')" class="rtc-touch-btn w-full py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-xl">Atau hapus total jadwal ini lalu buat ulang</button>
         </div>`);
+    }
+    /** V80: hapus jadwal total + seluruh jejaknya pada layanan (enrollment) itu; jadwal baru dibuat ulang lewat Jadwal Baru. */
+    async function handleDeleteAppointment(apptId) {
+      const pv = await callServer('getAppointmentDeletePreview', { token: STATE.token, appointment_id: apptId });
+      if (!pv || !pv.success) { showToast((pv && pv.message) || 'Gagal memuat pratinjau.', 'error'); return; }
+      const d = pv.data, items = [];
+      if (d.sessions > 0) items.push(d.sessions + ' sesi tercatat');
+      if (d.therapist_fees > 0) items.push(d.therapist_fees + ' fee terapis');
+      if (d.assessment_versions > 0) items.push(d.assessment_versions + ' isian hasil asesmen');
+      if (d.clinical_notes > 0) items.push(d.clinical_notes + ' catatan sesi terapi');
+      if (d.parent_summaries > 0) items.push(d.parent_summaries + ' ringkasan wali');
+      if (d.publications > 0) items.push(d.publications + ' pengajuan supervisi / laporan' + (d.published > 0 ? ' (' + d.published + ' sudah terbit — hanya Owner)' : ''));
+      if (d.charges_unpaid > 0) items.push(d.charges_unpaid + ' tagihan asesmen belum lunas');
+      const msg = 'Jadwal ini dihapus TOTAL beserta jejaknya pada layanan ini:\n- ' + (items.length ? items.join('\n- ') : 'tidak ada catatan/sesi yang terikat')
+        + (d.package_usages > 0 ? '\nSesi paket yang terpotong (' + d.package_usages + ') dikembalikan.' : '')
+        + (d.charges_paid > 0 ? '\nTagihan asesmen yang sudah lunas tetap milik layanan ini.' : '')
+        + '\nLayanan/enrollment lain tidak berubah. Buat ulang lewat Jadwal Baru. Tidak dapat dibatalkan.';
+      const reason = await askReasonDialog_('Hapus jadwal total', msg, { confirmText: 'Hapus Jadwal', placeholder: 'Contoh: Salah memilih jenis tindakan' });
+      if (!reason) return;
+      const res = await callServer('deleteAppointmentRecord', { token: STATE.token, appointment_id: apptId, reason: reason });
+      showToast((res && res.message) || 'Selesai.', res && res.success ? 'success' : 'error');
+      if (res && res.success) { if (STATE.cache && STATE.cache.clear) STATE.cache.clear(); await renderActiveTabContent(); }
     }
     async function submitApptTypeCorrection() {
       const c = STATE.apptCorr; if (!c) return;
@@ -7015,7 +7086,7 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
           <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-0.5">
             <div class="font-bold text-slate-900">${escapeHtml(p.package_name)} (${escapeHtml(p.service_code)}) <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200">${escapeHtml(p.purchase_code)}</span></div>
             <div>${escapeHtml(p.patient_name)} (${escapeHtml(p.rm_number)})</div>
-            <div>Terpakai <strong>${p.sessions_used}/${p.session_count}</strong> • Terbayar <strong>${formatRupiah(p.total_paid)}</strong> (Lunas)</div>
+            <div>Terpakai <strong>${p.sessions_used}/${p.session_count}</strong> • ${p.is_carryover ? 'Saldo awal paket pindahan (tanpa pembayaran; hanya jenis 4x)' : 'Terbayar <strong>' + formatRupiah(p.total_paid) + '</strong> (Lunas)'}</div>
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Alasan koreksi * <span class="font-normal text-slate-500">(tercatat di log audit)</span></label>
@@ -7056,7 +7127,9 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
       const planChanged = sel.value !== p.package_id;
       const rem = cnt - used;
       let html = `Setelah koreksi: terpakai <strong>${used}/${cnt}</strong>${used > cnt ? ' <span class="text-rose-600 font-semibold">(melebihi jenis paket)</span>' : (rem <= 0 ? ' <span class="text-rose-600 font-semibold">• paket habis</span>' : ' • sisa ' + rem)}.`;
-      html += planChanged
+      html += p.is_carryover
+        ? (planChanged ? '<br>Jenis paket pindahan diganti; tidak ada transaksi pembayaran yang berubah.' : '<br>Jenis paket tetap; saldo awal pindahan tidak memiliki pembayaran.')
+        : planChanged
         ? `<br>Nominal terbayar menjadi <strong>${formatRupiah(price)}</strong> (sebelumnya ${formatRupiah(p.total_paid)}); transaksi pembayaran ikut disesuaikan.`
         : `<br>Jenis paket tetap, nominal terbayar tidak berubah (${formatRupiah(p.total_paid)}).`;
       box.innerHTML = html;
@@ -7184,8 +7257,8 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
       }
     }
 
-    async function handleDeletePackagePurchase(purchaseId, purchaseCode, usedSessions, totalPaid) {
-      const msg = 'Paket ' + purchaseCode + ' dihapus permanen karena salah input.\n'
+    async function handleDeletePackagePurchase(purchaseId, purchaseCode, usedSessions, totalPaid, isCarry) {
+      const msg = (isCarry ? 'Saldo awal paket pindahan ' : 'Paket ') + purchaseCode + ' dihapus permanen karena salah input.\n'
         + (Number(totalPaid) > 0 ? 'Pembayaran paket ini (' + formatRupiah(totalPaid) + ') ikut dihapus dari catatan keuangan dan tidak tertinggal di layanan lain.\n' : '')
         + (Number(usedSessions) > 0 ? 'Sesi terapi yang sudah terlaksana tetap tercatat; hanya potongan paketnya dilepas.\n' : '')
         + 'Tindakan ini tidak dapat dibatalkan.';

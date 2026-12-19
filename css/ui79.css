@@ -4,3 +4,5 @@
 .rtc-kpi-click:active{transform:scale(.985)}
 .rtc-kpi-click:focus-visible{outline:2px solid #0369a1;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.rtc-kpi-click{transition:none}}
+/* V80.1: lembar dialog di HP — tombol aksi terbawah tidak menempel pada tepi/indikator beranda iOS */
+@media (max-width:639px){#modal-body{padding-bottom:calc(1.25rem + env(safe-area-inset-bottom,0px))}}
