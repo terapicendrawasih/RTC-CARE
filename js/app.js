@@ -493,6 +493,73 @@
     }
 
     /** Dialog konfirmasi bawaan (pengganti confirm() yang dapat diblokir di iframe Apps Script / browser seluler). */
+
+    /* ---------- V80: waktu WIB konsisten (cap waktu server = UTC) + dialog alasan ---------- */
+    function wibParts_(v) {
+      const str = String(v === undefined || v === null ? '' : v).trim();
+      if (!str) return null;
+      if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(str)) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(str);
+        return m ? { y: m[1], mo: m[2], d: m[3], h: m[4] || null, mi: m[5] || null } : null;
+      }
+      const dt = new Date(str);
+      if (isNaN(dt.getTime())) return null;
+      const iso = new Date(dt.getTime() + 7 * 3600000).toISOString();
+      return { y: iso.slice(0, 4), mo: iso.slice(5, 7), d: iso.slice(8, 10), h: iso.slice(11, 13), mi: iso.slice(14, 16) };
+    }
+    /** "2026-12-18" (tanggal WIB) */
+    function wibDateOnly_(v) { const q = wibParts_(v); return q ? q.y + '-' + q.mo + '-' + q.d : String(v || '').slice(0, 10); }
+    /** "2026-12-18 21:04 WIB" */
+    function fmtWibShort_(v) { const q = wibParts_(v); if (!q) return String(v || '-') || '-'; return q.y + '-' + q.mo + '-' + q.d + (q.h !== null ? ' ' + q.h + ':' + q.mi + ' WIB' : ''); }
+    /** "18 Desember 2026, 21:04 WIB" */
+    function fmtWibLong_(v) {
+      const q = wibParts_(v); if (!q) return String(v || '-') || '-';
+      return (+q.d) + ' ' + MON_LONG_ID_[+q.mo - 1] + ' ' + q.y + (q.h !== null ? ', ' + q.h + ':' + q.mi + ' WIB' : '');
+    }
+    /** Tanggal hari ini menurut WIB (yyyy-MM-dd) — bukan tanggal UTC. */
+    function wibTodayYmd_() { return new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10); }
+
+    /** Dialog dengan isian alasan wajib. Mengembalikan teks alasan, atau null bila dibatalkan. */
+    function askReasonDialog_(title, message, opts) {
+      opts = opts || {};
+      return new Promise(function (resolve) {
+        const prev = document.activeElement;
+        const wrap = document.createElement('div');
+        wrap.id = 'rtc-confirm'; wrap.setAttribute('role', 'alertdialog'); wrap.setAttribute('aria-modal', 'true');
+        wrap.innerHTML = `
+          <div class="rtc-confirm-panel">
+            <h3 class="text-base font-bold text-slate-900 mb-2">${escapeHtml(title || 'Konfirmasi')}</h3>
+            <p class="text-sm text-slate-600" style="white-space:pre-line">${escapeHtml(message || '')}</p>
+            <label class="block text-xs font-semibold text-slate-700 mt-3 mb-1">Alasan * <span class="font-normal text-slate-500">(tercatat di log audit)</span></label>
+            <textarea id="rtc-reason-input" rows="2" maxlength="200" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200" placeholder="${escapeHtml(opts.placeholder || 'Contoh: Salah input data')}"></textarea>
+            <div id="rtc-reason-err" class="hidden text-[11px] text-rose-600 mt-1">Isi alasan minimal 5 karakter.</div>
+            <div class="mt-4 grid grid-cols-2 gap-2">
+              <button type="button" data-act="no" class="py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700">Batal</button>
+              <button type="button" data-act="yes" class="py-2.5 rounded-xl text-sm font-semibold text-white ${opts.danger === false ? 'bg-slate-900' : 'bg-rose-600'}">${escapeHtml(opts.confirmText || 'Ya, Lanjutkan')}</button>
+            </div>
+          </div>`;
+        function close(v) {
+          document.removeEventListener('keydown', onKey, true);
+          wrap.remove();
+          try { if (prev && prev.focus) prev.focus({ preventScroll: true }); } catch (e) {}
+          resolve(v);
+        }
+        function onKey(e) { if (e.key === 'Escape') { e.stopPropagation(); close(null); } }
+        wrap.addEventListener('click', function (e) {
+          if (e.target === wrap) return close(null);
+          const act = e.target.closest && e.target.closest('button[data-act]');
+          if (!act) return;
+          if (act.getAttribute('data-act') !== 'yes') return close(null);
+          const val = (wrap.querySelector('#rtc-reason-input').value || '').trim();
+          if (val.length < 5) { wrap.querySelector('#rtc-reason-err').classList.remove('hidden'); return; }
+          close(val);
+        });
+        document.addEventListener('keydown', onKey, true);
+        document.body.appendChild(wrap);
+        const ta = wrap.querySelector('#rtc-reason-input'); if (ta) ta.focus({ preventScroll: true });
+      });
+    }
+
     function confirmDialog(message, opts) {
       opts = opts || {};
       return new Promise(function (resolve) {
@@ -1569,7 +1636,7 @@
                               <span class="font-semibold text-slate-800">${escapeHtml(en.service_name)}</span>
                               <span class="text-slate-500"> • Terapis Utama: <strong>${escapeHtml(en.primary_therapist_name || 'Belum Ditentukan')}</strong></span>
                               <div class="mt-1">${en.package_has
-                                ? `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${Number(en.package_remaining_sessions) > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'}">Sisa paket aktif: ${Number(en.package_remaining_sessions) || 0} dari ${Number(en.package_total_sessions) || 0} sesi</span>`
+                                ? `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${Number(en.package_remaining_sessions) > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'}">Paket aktif: terpakai ${Math.max(0, (Number(en.package_total_sessions) || 0) - (Number(en.package_remaining_sessions) || 0))}/${Number(en.package_total_sessions) || 0} sesi${Number(en.package_remaining_sessions) > 0 ? '' : ' • habis'}</span>`
                                 : '<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-slate-50 text-slate-500 border-slate-200">Belum ada paket aktif</span>'}</div>
                             </div>
                             <button onclick="openClinicalDrawerModal(${jsq(en.enrollment_id)}, ${jsq(c.full_name)}, ${jsq(en.service_code)})"
@@ -1714,7 +1781,7 @@
       if (L.view === 'file') {
         const f = L.editId ? (rec.files.find(x => String(x.id) === String(L.editId)) || {}) : {};
         const isUp = f.storage_type === 'UPLOAD';
-        const today = new Date().toISOString().slice(0, 10);
+        const today = wibTodayYmd_();
         const mode = L.mode === 'link' ? 'link' : 'upload';
         const maxTxt = legacyFmtSize_(rec.upload_max_bytes || 5242880);
         const modeHtml = L.editId ? '' : `<div class="flex flex-wrap gap-3">
@@ -1740,7 +1807,7 @@
       } else if (L.view === 'summary') {
         const s = rec.summary || {};
         const ta = (id, label, val, ph) => `<div><label class="${lbl}">${label}</label><textarea id="${id}" rows="3" maxlength="4000" placeholder="${ph || ''}" class="${inp}">${escapeHtml(val || '')}</textarea></div>`;
-        const today = new Date().toISOString().slice(0, 10);
+        const today = wibTodayYmd_();
         html = `<div class="space-y-3">${legacyBackBtn_()}
           <div class="text-sm font-bold text-slate-900">Ringkasan Klinis Terakhir</div>
           <div class="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">Semua bagian opsional (isi yang tersedia saja). Satu ringkasan per layanan; menyimpan akan memperbarui ringkasan sebelumnya.</div>
@@ -1789,7 +1856,7 @@
               </div>`;
             }).join('') + '</div>';
         const sumHtml = sum
-          ? `<div class="p-3 rounded-xl border border-slate-200 bg-white space-y-2">${legacySummaryFieldsHtml_(sum)}<div class="text-[10px] text-slate-400">Sumber: ${escapeHtml(sum.source_note)}${sum.source_doc_date ? ' • dokumen ' + escapeHtml(sum.source_doc_date) : ''} • diinput ${escapeHtml(sum.input_by_name)} • diperbarui ${escapeHtml(String(sum.updated_at || '').replace('T', ' ').slice(0, 16))}${sum.approved ? ' • disahkan ' + escapeHtml(sum.approved_by_name) : ''}</div></div>`
+          ? `<div class="p-3 rounded-xl border border-slate-200 bg-white space-y-2">${legacySummaryFieldsHtml_(sum)}<div class="text-[10px] text-slate-400">Sumber: ${escapeHtml(sum.source_note)}${sum.source_doc_date ? ' • dokumen ' + escapeHtml(sum.source_doc_date) : ''} • diinput ${escapeHtml(sum.input_by_name)} • diperbarui ${escapeHtml(fmtWibShort_(sum.updated_at))}${sum.approved ? ' • disahkan ' + escapeHtml(sum.approved_by_name) : ''}</div></div>`
           : '<p class="text-xs text-slate-400">Belum ada ringkasan klinis terakhir.</p>';
         html = `<div class="space-y-4">
           ${L.fromDrawer ? `<button type="button" onclick="openClinicalDrawerModal(${jsq(L.enrollmentId)}, ${jsq(L.patientName)}, ${jsq(L.serviceCode)})" class="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:underline"><i data-lucide="arrow-left" class="w-3.5 h-3.5"></i><span>Kembali ke Rekam Klinis</span></button>` : ''}
@@ -1912,7 +1979,7 @@
         <div class="text-xs text-slate-800"><strong>${escapeHtml(c.package_name)}</strong> <span class="font-mono text-[10px] text-slate-400">${escapeHtml(c.purchase_code)}</span></div>
         <div class="text-xs text-slate-700">Terpakai <strong>${Number(c.used)}</strong> dari ${Number(c.total)} sesi • Sisa <strong class="${c.remaining <= 0 ? 'text-rose-600' : 'text-emerald-700'}">${Number(c.remaining)}</strong> sesi <span class="text-slate-400">(sisa terpotong otomatis saat sesi selesai)</span></div>
         ${val}
-        <div class="text-[10px] text-slate-400">Terpakai saat pindah: ${Number(c.carryover_used)} sesi${c.note ? ' • ' + escapeHtml(c.note) : ''} • dibuat ${escapeHtml(c.created_by_name || '-')} ${escapeHtml(String(c.created_at || '').slice(0, 10))}</div>
+        <div class="text-[10px] text-slate-400">Terpakai saat pindah: ${Number(c.carryover_used)} sesi${c.note ? ' • ' + escapeHtml(c.note) : ''} • dibuat ${escapeHtml(c.created_by_name || '-')} ${escapeHtml(wibDateOnly_(c.created_at))}</div>
         ${perm.can_modify_carryover ? '<div class="flex gap-1.5 pt-1"><button type="button" onclick="legacyShow_(\'carry\')" class="px-2 py-1 rounded-lg border border-slate-300 text-[11px] font-semibold text-slate-700">Ubah</button><button type="button" onclick="handleLegacyCarryDelete()" class="px-2 py-1 rounded-lg border border-rose-200 bg-rose-50 text-[11px] font-semibold text-rose-700">Hapus</button></div>' : ''}
       </div>`;
     }
@@ -2216,6 +2283,9 @@
       if (role === 'owner') {
         acts.push(`<button type="button" onclick="openClinicalPdfExportModal('${en.enrollment_id}', ${jsq(pt.full_name)}, ${jsq(pt.rm_number || '')}, ${jsq(en.service_code || '')}, ${jsq(en.service_name || '')})" class="${btn}border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800">Ekspor PDF</button>`);
       }
+      if (role === 'owner') {
+        acts.push(`<button type="button" onclick="handleDeleteEnrollment(${jsq(en.enrollment_id)}, ${jsq(pt.full_name)}, ${jsq(en.service_name || en.service_code || '')})" class="${btn}border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700">Hapus Layanan</button>`);
+      }
       // Aksi utama selalu terlihat; sisanya dilipat di "Aksi lainnya" bila ada lebih dari 2 aksi (detail tetap ringkas di HP)
       const primary = acts.filter(h => h.indexOf('rtc-act-primary') !== -1);
       const rest = acts.filter(h => h.indexOf('rtc-act-primary') === -1);
@@ -2506,6 +2576,21 @@
       }
     }
 
+    /** V80: hapus layanan (enrollment) — Owner. Kaskade per enrollment; layanan kembali bisa ditambahkan lewat Edit Pasien. */
+    async function handleDeleteEnrollment(enrollmentId, patientName, serviceName) {
+      const msg = 'Layanan "' + serviceName + '" milik ' + patientName + ' akan dihapus beserta jadwal, sesi, fee terapis, paket, tagihan asesmen, dan pembayaran layanan ini.\n'
+        + 'Pembayaran layanan lain tidak berubah. Rekam klinis tersimpan tersembunyi.\n'
+        + 'Layanan dapat ditambahkan kembali lewat Edit Data Pasien > Tambah Layanan Baru (mulai sebagai layanan baru yang bersih).';
+      const reason = await askReasonDialog_('Hapus layanan terdaftar', msg, { confirmText: 'Hapus Layanan', placeholder: 'Contoh: Salah memilih layanan saat pendaftaran' });
+      if (!reason) return;
+      const res = await callServer('deleteEnrollment', { token: STATE.token, enrollment_id: enrollmentId, reason: reason });
+      showToast((res && res.message) || 'Selesai.', res && res.success ? 'success' : 'error');
+      if (res && res.success) {
+        if (STATE.cache && typeof STATE.cache.clear === 'function') STATE.cache.clear();
+        await renderActiveTabContent();
+      }
+    }
+
     async function openHandoverModal(enrollmentId, patientName, serviceCode) {
       const empRes = await callServer('getUsersAndEmployees', { token: STATE.token, page: 1, limit: 100 });
       const allRows = (empRes && empRes.success && empRes.data && Array.isArray(empRes.data.rows))
@@ -2559,6 +2644,18 @@
       );
       const availAddServices = ['TW', 'SI', 'OT'].filter(code => !existingSvcCodes.has(code));
 
+      const delSvcBlock = (STATE.user.activeRole === 'owner' && (pt.enrollments || []).length > 0) ? `
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Layanan Terdaftar</label>
+          <div class="space-y-1.5">
+            ${(pt.enrollments || []).map(en => `
+              <div class="flex items-center justify-between gap-2 p-2 rounded-lg border border-slate-200 bg-slate-50/60">
+                <span class="text-xs text-slate-800"><strong>${escapeHtml(en.service_code)}</strong> • ${escapeHtml(en.service_name || '')}</span>
+                <button type="button" onclick="closeModal(); handleDeleteEnrollment(${jsq(en.enrollment_id)}, ${jsq(pt.full_name)}, ${jsq(en.service_name || en.service_code || '')})" class="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold">Hapus</button>
+              </div>`).join('')}
+          </div>
+          <p class="text-[10px] text-slate-500 mt-1">Bila salah input, hapus layanan lalu tambahkan lagi dari "Tambah Layanan Baru".</p>
+        </div>` : '';
       const addSvcCheckboxes = availAddServices.length > 0 ? `
         <div>
           <label class="block text-xs font-semibold text-slate-700 mb-1">Tambah Layanan Baru (Opsional)</label>
@@ -2619,6 +2716,7 @@
             <label class="block text-xs font-semibold text-slate-700 mb-1">Catatan / Ringkasan Diagnosa Awal</label>
             <textarea id="edit-pt-diag" rows="2" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200">${escapeHtml(pt.diagnosis_summary || '')}</textarea>
           </div>
+          ${delSvcBlock}
           ${addSvcCheckboxes}
 
           <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
@@ -3146,7 +3244,7 @@
         : monthlyAcc.filter(m => String(m.year_month) === String(targetYm));
 
       const monthsToRender = selectedMonths.length > 0 ? selectedMonths : [{
-        year_month: targetYm && targetYm !== 'ALL' ? targetYm : new Date().toISOString().slice(0, 7),
+        year_month: targetYm && targetYm !== 'ALL' ? targetYm : wibTodayYmd_().slice(0, 7),
         month_label: 'Periode Laporan',
         services_count: 0,
         completed_sessions: 0,
@@ -3352,7 +3450,7 @@
       defs.forEach(f => { mapLabel[f.key] = f.label; });
       const rawNote = String((revObj && revObj.addendum_note) || '').trim();
       const reason = String((revObj && revObj.reason) || '').trim();
-      const dateStr = String((revObj && revObj.created_at) || '').slice(0, 10);
+      const dateStr = wibDateOnly_((revObj && revObj.created_at) || '');
       try {
         const obj = JSON.parse(rawNote);
         if (obj && (obj.type === 'tw_assessment_column_revision' || obj.type === 'assessment_column_revision' || obj.field_key)) {
@@ -3546,7 +3644,7 @@
               <div class="p-2 rounded bg-white border border-slate-200 text-[11px] text-slate-600">
                 <div class="flex items-center justify-between text-[10px] text-slate-400 mb-0.5">
                   <span><strong>Versi v${escapeHtml(String(nv.version_number || ''))}</strong></span>
-                  <span>${escapeHtml(String(nv.created_at || '').replace('T', ' ').slice(0, 16))}</span>
+                  <span>${escapeHtml(fmtWibShort_(nv.created_at))}</span>
                 </div>
                 <div><strong>Aktivitas:</strong><div class="rtc-preserve-text mt-0.5">${formatMultilineHtml(nv.session_activity || '')}</div></div>
                 <div class="mt-0.5"><strong>Respons:</strong><div class="rtc-preserve-text mt-0.5">${formatMultilineHtml(nv.patient_response || '')}</div></div>
@@ -3615,7 +3713,7 @@
                   <div class="p-2 rounded-lg bg-slate-100/80 border border-slate-200 text-[11px] text-slate-700">
                     <div class="flex items-center justify-between text-[10px] text-slate-500 mb-0.5">
                       <span><strong>Versi v${escapeHtml(String(v.version_number || ''))}</strong></span>
-                      <span>${escapeHtml(String(v.created_at || '').replace('T', ' ').slice(0, 16))}</span>
+                      <span>${escapeHtml(fmtWibShort_(v.created_at))}</span>
                     </div>
                     <div class="leading-relaxed">${filledSummary || escapeHtml(v.assessment_analysis || '-')}</div>
                   </div>
@@ -3744,7 +3842,7 @@
                   <div class="p-2 rounded-lg bg-slate-100/80 border border-slate-200 text-[11px] text-slate-700">
                     <div class="flex items-center justify-between text-[10px] text-slate-500 mb-0.5">
                       <span><strong>Versi v${escapeHtml(String(v.version_number || ''))}</strong></span>
-                      <span>${escapeHtml(String(v.created_at || '').replace('T', ' ').slice(0, 16))}</span>
+                      <span>${escapeHtml(fmtWibShort_(v.created_at))}</span>
                     </div>
                     <div class="leading-relaxed">${filledSummary13 || escapeHtml(v.assessment_analysis || '-')}</div>
                   </div>
@@ -4039,7 +4137,7 @@
           </div>
           <div>
             <label class="block font-semibold text-slate-700 mb-1">Label Periode / Siklus Evaluasi *</label>
-            <input type="text" id="v58-eval-period" required value="Evaluasi Siklus #${escapeHtml(String(base.cycle_number || 1))} (${escapeHtml(new Date().toISOString().slice(0, 10))})" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200" />
+            <input type="text" id="v58-eval-period" required value="Evaluasi Siklus #${escapeHtml(String(base.cycle_number || 1))} (${escapeHtml(wibTodayYmd_())})" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200" />
           </div>
           <div>
             <label class="block font-semibold text-slate-700 mb-1">Baseline Tujuan Jangka Pendek (Pembanding Awal)</label>
@@ -4296,7 +4394,7 @@
         } else {
           const lrow = (label, val) => String(val || '').trim() ? `<div style="margin-bottom:6px;padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;"><div style="font-weight:700;font-size:11px;color:#0f172a;">${label}</div><div class="rtc-preserve-text" style="font-size:12px;color:#334155;margin-top:2px;white-space:pre-wrap;line-height:1.5;">${formatMultilineHtml(val)}</div></div>` : '';
           const apprTxt = legacySum.approved
-            ? `Disahkan oleh ${escapeHtml(legacySum.approved_by_name || '-')}${legacySum.approved_at ? ' pada ' + escapeHtml(String(legacySum.approved_at).slice(0, 10)) : ''}`
+            ? `Disahkan oleh ${escapeHtml(legacySum.approved_by_name || '-')}${legacySum.approved_at ? ' pada ' + escapeHtml(wibDateOnly_(legacySum.approved_at)) : ''}`
             : 'Belum disahkan';
           legacyBlockHtml = `<div style="padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;">
             ${lrow('Diagnosis / Kondisi Utama', legacySum.diagnosis)}
@@ -4460,7 +4558,7 @@
             No. RM: <strong>${escapeHtml(rmNo)}</strong> • Layanan: <strong>${escapeHtml(svcCode)}</strong>${svcName ? ` (${escapeHtml(svcName)})` : ''} • Enrollment: <strong>${escapeHtml(enrollCode)}</strong>
           </p>
           <p style="margin:3px 0 0;font-size:11px;color:#64748b;">
-            Cakupan Ekspor: <strong>${escapeHtml(modObj.label)}</strong> • Dicetak oleh: <strong>Owner</strong> • Tanggal: <strong>${escapeHtml(new Date().toISOString().slice(0, 10))}</strong>
+            Cakupan Ekspor: <strong>${escapeHtml(modObj.label)}</strong> • Dicetak oleh: <strong>Owner</strong> • Tanggal: <strong>${escapeHtml(wibTodayYmd_())}</strong>
           </p>
         </div>
 
@@ -4634,7 +4732,7 @@
               <div class="p-2 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-600">
                 <div class="flex items-center justify-between text-[10px] text-slate-400 mb-0.5">
                   <span><strong>Versi v${escapeHtml(String(v.version_number || ''))}</strong></span>
-                  <span>${escapeHtml(String(v.created_at || '').replace('T', ' ').slice(0, 16))}</span>
+                  <span>${escapeHtml(fmtWibShort_(v.created_at))}</span>
                 </div>
                 <div><strong>Aktivitas:</strong><div class="rtc-preserve-text mt-0.5">${formatMultilineHtml(v.session_activity || '')}</div></div>
                 <div class="mt-0.5"><strong>Respons:</strong><div class="rtc-preserve-text mt-0.5">${formatMultilineHtml(v.patient_response || '')}</div></div>
@@ -4747,7 +4845,7 @@
       const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
       if (!m) return String(ymd || '-');
       const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-      return DAY_ID_[d.getUTCDay()] + ', ' + (+m[3]) + ' ' + MON_ID_[+m[2] - 1] + (m[1] !== String(new Date().getFullYear()) ? ' ' + m[1] : '');
+      return DAY_ID_[d.getUTCDay()] + ', ' + (+m[3]) + ' ' + MON_ID_[+m[2] - 1] + (m[1] !== wibTodayYmd_().slice(0, 4) ? ' ' + m[1] : '');
     }
     function chipBtn_(label, active, onclick) {
       return `<button type="button" onclick="${onclick}" class="px-3 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap ${active ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'}">${label}</button>`;
@@ -4834,7 +4932,7 @@
           </div>
           <div class="text-xs text-slate-600 space-y-0.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
             <div>Tanggal: <strong>${escapeHtml(fmtDateShort_(a.appointment_date))}</strong> • ${escapeHtml(a.start_time)}–${escapeHtml(a.end_time)}</div>
-            <div>Layanan: <strong>${escapeHtml(a.service_code || '-')}</strong></div>
+            <div>Layanan: <strong>${escapeHtml(a.service_code || '-')}</strong> • Jenis tindakan: <strong>${a.is_assessment ? 'Asesmen Awal' : 'Sesi Terapi'}</strong></div>
             <div>Ruangan: <strong>${escapeHtml(a.room_name || '-')}</strong></div>
             <div>Terapis: <strong>${escapeHtml(a.scheduled_therapist_name || '-')}</strong></div>
           </div>
@@ -4843,6 +4941,8 @@
               <button onclick="closeModal(); markAppointmentCompleted('${a.id}', ${a.is_assessment ? 'true' : 'false'})" class="px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">${a.is_assessment ? 'Asesmen Selesai' : 'Selesai (Hadir)'}</button>
               <button onclick="openNoShowOrCancelModal('${a.id}', ${jsq(a.patient_name)})" class="px-3 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg">No-Show / Batal</button>
             </div>` : '<div class="text-xs font-semibold text-emerald-700">✓ Sesi Tercatat</div>') : ''}
+          ${(role === 'admin' || role === 'owner') && ['cancelled', 'no_show'].indexOf(String(a.status || '')) === -1 ? `
+            <button onclick="closeModal(); openApptTypeCorrectionModal('${a.id}')" class="w-full px-3 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold rounded-lg">Koreksi Jenis Tindakan (salah pilih ${a.is_assessment ? 'asesmen' : 'terapi'})</button>` : ''}
         </div>`);
       refreshIcons();
     }
@@ -4853,6 +4953,9 @@
       const role = STATE.user.activeRole;
       const canTransact = role === 'admin' || role === 'owner';
       const rem = Number(pkg.remaining_sessions || 0);
+      const totS = Number(pkg.session_count_snapshot || 0);
+      const usedS = Math.min(totS, Math.max(0, totS - rem));
+      const isPaidPkg = String(pkg.payment_status || '') === 'Paid';
       openModal('Detail Paket Terapi', `
         <div class="space-y-3">
           <div>
@@ -4861,7 +4964,7 @@
             <div class="flex flex-wrap items-center gap-1 mt-1"><span class="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100">${escapeHtml(pkg.purchase_code)}</span>${getStatusBadge(pkg.payment_status)}${pkg.is_carryover ? '<span class="rtc-chip rtc-chip-info">Pindahan</span>' : ''}</div>
           </div>
           <div class="text-xs text-slate-600 space-y-0.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
-            <div>Sisa sesi: <strong>${rem}/${Number(pkg.session_count_snapshot || 0)}</strong></div>
+            <div class="${rem <= 0 ? 'text-rose-700 font-semibold' : ''}">Terpakai: <strong>${usedS}/${totS}</strong> sesi${rem <= 0 ? ' • paket habis' : ' • sisa ' + rem}</div>
             ${pkg.is_carryover
               ? `<div class="text-violet-800">Saldo awal paket pindahan (terpakai ${Number(pkg.carryover_used) || 0} sesi sebelum pindah) • nilai sisa (estimasi) <strong>${formatRupiah(pkg.value_remaining_estimate)}</strong> • bukan tagihan/pendapatan. Dikelola di Rekam Lama.</div>`
               : `<div>Terbayar: <strong>${formatRupiah(pkg.total_paid)}</strong> / ${formatRupiah(pkg.price_snapshot)}${pkg.remaining_balance > 0 ? ` <span class="text-rose-600 font-semibold">• kurang ${formatRupiah(pkg.remaining_balance)}</span>` : ''}</div>`}
@@ -4870,11 +4973,50 @@
             <div class="grid grid-cols-2 gap-2">
               ${pkg.remaining_balance > 0 ? `<button onclick="openRecordPaymentModal('${pkg.id}', ${jsq(pkg.purchase_code)}, ${pkg.remaining_balance}, ${pkg.session_count_snapshot}, ${pkg.payment_count})" class="px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">Bayar</button>` : ''}
               <button onclick="openEditPackagePurchaseModal(${idx})" class="px-3 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold rounded-lg">Edit</button>
-              <button onclick="closeModal(); openPackageCorrectionModal('${pkg.id}')" class="px-3 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold rounded-lg">Koreksi Paket</button>
-              ${role === 'owner' ? `<button onclick="closeModal(); handleDeletePackagePurchase('${pkg.id}', ${jsq(pkg.purchase_code)})" class="px-3 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-lg">Hapus</button>` : ''}
+              ${isPaidPkg ? `<button onclick="closeModal(); openPackageCorrectionModal('${pkg.id}')" class="px-3 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold rounded-lg">Koreksi Paket</button>` : ''}
+              ${role === 'owner' ? `<button onclick="closeModal(); handleDeletePackagePurchase('${pkg.id}', ${jsq(pkg.purchase_code)}, ${usedS}, ${Number(pkg.total_paid) || 0})" class="px-3 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-lg">Hapus</button>` : ''}
             </div>` : ''}
         </div>`);
       refreshIcons();
+    }
+
+    /** V80: koreksi jenis tindakan jadwal (Asesmen <-> Terapi) — Owner & Admin. */
+    async function openApptTypeCorrectionModal(apptId) {
+      openModal('Koreksi Jenis Tindakan', '<div class="p-4 text-xs text-slate-500">Memuat pratinjau...</div>');
+      const res = await callServer('getAppointmentCorrectionPreview', { token: STATE.token, appointment_id: apptId });
+      if (!res || !res.success) { closeModal(); showToast((res && res.message) || 'Gagal memuat pratinjau.', 'error'); return; }
+      const d = res.data; STATE.apptCorr = { id: apptId, d: d };
+      const lbl = t => t === 'ASSESSMENT' ? 'Asesmen Awal' : 'Sesi Terapi';
+      const items = [];
+      if (d.assessment_versions > 0) items.push(d.assessment_versions + ' isian hasil asesmen' + (d.assessments_removed > 0 ? ' (asesmen dihapus seluruhnya)' : ''));
+      if (d.clinical_notes > 0) items.push(d.clinical_notes + ' catatan sesi terapi');
+      if (d.parent_summaries > 0) items.push(d.parent_summaries + ' ringkasan untuk wali');
+      if (d.publications > 0) items.push(d.publications + ' pengajuan supervisi / laporan' + (d.published > 0 ? ' (' + d.published + ' sudah disetujui/terbit — hanya Owner)' : ''));
+      const pkgNote = d.completed
+        ? (d.to_type === 'THERAPY' ? '1 sesi paket terapi akan dipotong (ditolak bila tidak ada sisa paket).' : 'Potongan paket pada sesi ini dilepas (sesi paket kembali).')
+        : (d.to_type === 'THERAPY' ? 'Jadwal akan memakai kuota paket terapi.' : 'Tagihan asesmen diterbitkan/dipakai kembali.');
+      openModal('Koreksi Jenis Tindakan', `
+        <div class="space-y-3">
+          <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+            Jenis tindakan jadwal ini akan diubah dari <strong>${lbl(d.from_type)}</strong> menjadi <strong>${lbl(d.to_type)}</strong>.
+          </div>
+          ${items.length ? `<div class="text-xs text-slate-700"><div class="font-semibold mb-1">Data berikut dihapus (jejaknya tersimpan di log audit):</div><ul class="list-disc pl-4 space-y-0.5">${items.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ul><p class="mt-1 text-[11px] text-slate-500">Terapis mengisi ulang catatan yang benar setelah koreksi.</p></div>` : '<p class="text-xs text-slate-600">Belum ada catatan/pengajuan yang terikat pada jadwal ini.</p>'}
+          <p class="text-[11px] text-slate-600">${escapeHtml(pkgNote)} Tagihan asesmen yang sudah lunas tidak diubah.</p>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Alasan koreksi * <span class="font-normal text-slate-500">(tercatat di log audit)</span></label>
+            <input type="text" id="atc-reason" maxlength="200" placeholder="Contoh: Salah memilih jenis tindakan, seharusnya sesi terapi" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
+          </div>
+          <button type="button" onclick="submitApptTypeCorrection()" class="rtc-touch-btn w-full py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-xl">Terapkan Koreksi</button>
+        </div>`);
+    }
+    async function submitApptTypeCorrection() {
+      const c = STATE.apptCorr; if (!c) return;
+      const reason = ((document.getElementById('atc-reason') || {}).value || '').trim();
+      if (reason.length < 5) { showToast('Isi alasan koreksi (minimal 5 karakter).', 'error'); return; }
+      if (!(await confirmDialog('Terapkan koreksi jenis tindakan? Catatan/pengajuan yang salah akan dihapus dan tidak dapat dikembalikan.', { confirmText: 'Terapkan' }))) return;
+      const res = await callServer('correctAppointmentType', { token: STATE.token, appointment_id: c.id, new_type: c.d.to_type, reason: reason });
+      showToast((res && res.message) || 'Selesai.', res && res.success ? 'success' : 'error');
+      if (res && res.success) { if (STATE.cache && STATE.cache.clear) STATE.cache.clear(); closeModal(); renderActiveTabContent(); }
     }
 
     function apptCardHtml_(a, role, showPatient) {
@@ -4896,6 +5038,7 @@
                 <button onclick="markAppointmentCompleted('${a.id}', ${a.is_assessment ? 'true' : 'false'})" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">${a.is_assessment ? 'Asesmen Selesai' : 'Selesai (Hadir)'}</button>
                 <button onclick="openNoShowOrCancelModal('${a.id}', ${jsq(a.patient_name)})" class="px-2.5 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg">No-Show / Batal</button>
               ` : '<span class="text-[11px] font-semibold text-emerald-700">✓ Sesi Tercatat</span>'}
+              ${(role === 'admin' || role === 'owner') && a.status !== 'no_show' ? `<button onclick="openApptTypeCorrectionModal('${a.id}')" class="px-2.5 py-1.5 border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold rounded-lg">Koreksi Jenis</button>` : ''}
             </div>` : ''}
         </div>`;
     }
@@ -5260,7 +5403,7 @@
           <div class="grid grid-cols-1 min-[420px]:grid-cols-3 gap-2">
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Tanggal *</label>
-              <input type="date" id="ap-date" required value="${new Date().toISOString().slice(0, 10)}" class="w-full px-2.5 py-2 text-xs rounded-xl border border-slate-200" />
+              <input type="date" id="ap-date" required value="${wibTodayYmd_()}" class="w-full px-2.5 py-2 text-xs rounded-xl border border-slate-200" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Mulai *</label>
@@ -5444,7 +5587,7 @@
     function fmtSubmittedAt_(iso) {
       const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(iso || ''));
       if (!m) return String(iso || '-').slice(0, 16).replace('T', ' ') || '-';
-      return (+m[3]) + ' ' + MON_LONG_ID_[+m[2] - 1] + ' ' + m[1] + ', ' + m[4] + ':' + m[5];
+      return fmtWibLong_(iso);
     }
 
     function selectPubPatient(id, name, rm) {
@@ -5600,7 +5743,7 @@
       const actVal = pub.activity || '';
       const respVal = pub.response || pub.content_preview || '';
       const homeVal = pub.home_tip || '';
-      const submittedStr = (pub.submitted_at || '').slice(0, 16).replace('T', ' ');
+      const submittedStr = fmtWibLong_(pub.submitted_at);
       const svcLabel = pub.service_code ? `${pub.service_code}${pub.service_name ? ` — ${pub.service_name}` : ''}` : '-';
 
       openModal(`Status Pengajuan Laporan — ${pub.patient_name}`, `
@@ -5630,7 +5773,7 @@
       const actVal = pub.activity || '';
       const respVal = pub.response || pub.content_preview || '';
       const homeVal = pub.home_tip || '';
-      const submittedStr = (pub.submitted_at || '').slice(0, 16).replace('T', ' ');
+      const submittedStr = fmtWibLong_(pub.submitted_at);
       const svcLabel = pub.service_code ? `${pub.service_code}${pub.service_name ? ` — ${pub.service_name}` : ''}` : '-';
 
       openModal(`${pub.is_assessment_conclusion ? 'Verifikasi Laporan Hasil Asesmen' : 'Verifikasi Catatan Sesi'} — ${pub.patient_name}`, `
@@ -5989,6 +6132,8 @@
 
       const pkgCardHtml_ = (pkg, idx, showPatient) => {
         const rem = Number(pkg.remaining_sessions || 0);
+        const totSess = Number(pkg.session_count_snapshot || 0);
+        const usedSess = Math.min(totSess, Math.max(0, totSess - rem));
         const remCls = rem <= 0 ? 'rtc-chip-err' : (rem <= 1 ? 'rtc-chip-warn' : 'rtc-chip-ok');
         return `
           <button type="button" onclick="openPackageDetail(${idx})" class="rtc-prow" aria-label="Detail paket ${escapeHtml(pkg.purchase_code)}">
@@ -5997,7 +6142,7 @@
               <span class="block text-[11px] text-slate-500 truncate">${showPatient ? escapeHtml(pkg.package_name_snapshot) + ' • ' : ''}${escapeHtml(pkg.service_code)} • <span class="font-mono">${escapeHtml(pkg.purchase_code)}</span></span>
               <span class="flex flex-wrap items-center gap-1 mt-1">
                 ${getStatusBadge(pkg.payment_status)}
-                <span class="rtc-chip ${remCls}">Sisa ${rem}/${Number(pkg.session_count_snapshot || 0)}</span>
+                <span class="rtc-chip ${remCls}">${rem <= 0 ? 'Habis ' : 'Terpakai '}${usedSess}/${totSess}</span>
                 ${pkg.is_carryover ? '<span class="rtc-chip rtc-chip-info">Pindahan</span>' : ''}
                 ${!pkg.is_carryover && pkg.remaining_balance > 0 ? `<span class="rtc-chip rtc-chip-err">Kurang ${formatRupiah(pkg.remaining_balance)}</span>` : ''}
               </span>
@@ -6021,7 +6166,7 @@
                 <div class="min-w-0">
                   <div class="flex items-center gap-1.5"><span class="text-xs font-bold text-slate-900 truncate">${escapeHtml(r.patient_name)}</span><span class="text-[10px] text-slate-400 shrink-0">${escapeHtml(r.rm_number)}</span></div>
                   <div class="flex flex-wrap items-center gap-1 mt-0.5">
-                    ${(r.services || []).map(sv => `<span class="px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${sv.remaining <= 0 ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}">${escapeHtml(sv.code)} ${sv.remaining}/${sv.total}</span>`).join('')}
+                    ${(r.services || []).map(sv => `<span class="px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${sv.remaining <= 0 ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}">${escapeHtml(sv.code)} ${Number(sv.used) || 0}/${sv.total}</span>`).join('')}
                     ${r.outstanding_total > 0 ? `<span class="px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">Kurang ${formatRupiah(r.outstanding_total)}</span>` : ''}
                   </div>
                 </div>
@@ -6846,15 +6991,15 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
       }
     }
 
-    /* ---------- V79: koreksi paket (salah paket / salah paket yang terlaksana) — Owner & Admin ---------- */
+    /* ---------- V80: koreksi paket LUNAS (jenis paket + sesi terpakai) — Owner & Admin ---------- */
     async function openPackageCorrectionModal(purchaseId) {
       openModal('Koreksi Paket Terapi', '<div class="p-4 text-xs text-slate-500">Memuat data koreksi...</div>', { size: 'lg' });
       const res = await callServer('getPackageCorrectionContext', { token: STATE.token, purchase_id: purchaseId });
       if (!res || !res.success) { closeModal(); showToast((res && res.message) || 'Gagal memuat data koreksi.', 'error'); return; }
       const d = res.data, p = d.purchase;
       STATE.pkgCorr = d;
-      const planOpts = d.catalog.filter(c => !c.is_current).map(c => `<option value="${escapeHtml(c.id)}" ${c.session_count < p.sessions_used ? 'disabled' : ''}>${escapeHtml(c.name)} — ${c.session_count} sesi — ${formatRupiah(c.price)}${c.session_count < p.sessions_used ? ' (kurang dari sesi terpakai)' : ''}</option>`).join('');
-      const usageRows = d.usages.length === 0 ? '<p class="text-[11px] text-slate-500">Belum ada pemakaian sesi pada paket ini.</p>' : d.usages.map((u, i) => `
+      const planOpts = d.catalog.map(c => `<option value="${escapeHtml(c.id)}" data-price="${Number(c.price) || 0}" data-count="${Number(c.session_count) || 0}" ${c.is_current ? 'selected' : ''} ${c.session_count < p.sessions_used ? 'disabled' : ''}>${escapeHtml(c.name)} — ${c.session_count} sesi — ${formatRupiah(c.price)}${c.is_current ? ' (saat ini)' : ''}${c.session_count < p.sessions_used ? ' (kurang dari sesi terpakai)' : ''}</option>`).join('');
+      const usageRows = d.usages.length === 0 ? '<p class="text-[11px] text-slate-500">Belum ada pemakaian sesi tercatat pada paket ini.</p>' : d.usages.map((u, i) => `
         <div class="p-2.5 rounded-xl border border-slate-200 bg-white space-y-1.5">
           <div class="text-xs font-semibold text-slate-800">${escapeHtml(u.label)}${u.therapist ? ` <span class="font-normal text-slate-500">• ${escapeHtml(u.therapist)}</span>` : ''}</div>
           <div class="flex flex-col sm:flex-row gap-1.5">
@@ -6870,36 +7015,68 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
           <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-0.5">
             <div class="font-bold text-slate-900">${escapeHtml(p.package_name)} (${escapeHtml(p.service_code)}) <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200">${escapeHtml(p.purchase_code)}</span></div>
             <div>${escapeHtml(p.patient_name)} (${escapeHtml(p.rm_number)})</div>
-            <div>Sesi terpakai <strong>${p.sessions_used}/${p.session_count}</strong> • Terbayar <strong>${formatRupiah(p.total_paid)}</strong> / ${formatRupiah(p.price)}</div>
+            <div>Terpakai <strong>${p.sessions_used}/${p.session_count}</strong> • Terbayar <strong>${formatRupiah(p.total_paid)}</strong> (Lunas)</div>
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Alasan koreksi * <span class="font-normal text-slate-500">(tercatat di log audit)</span></label>
             <input type="text" id="pc-reason" maxlength="200" placeholder="Contoh: Salah pilih paket 1x, seharusnya paket 4x" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
           </div>
-          <div class="space-y-1.5 p-3 rounded-xl border border-amber-200 bg-amber-50/40">
-            <div class="text-xs font-bold text-amber-900">A. Salah menentukan paket — ganti paket</div>
-            <p class="text-[11px] text-slate-600">Sesi yang sudah terpakai tetap tercatat. Pembayaran yang sudah masuk tidak diubah; status lunas dihitung ulang terhadap harga paket pengganti.</p>
-            ${planOpts ? `<select id="pc-pkg" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white"><option value="">Pilih paket pengganti...</option>${planOpts}</select>
-            <button type="button" onclick="submitPackagePlanCorrection('${escapeHtml(p.id)}')" class="rtc-touch-btn w-full py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-xl">Ganti Paket</button>` : '<p class="text-[11px] text-slate-500">Tidak ada paket lain untuk layanan ini di katalog.</p>'}
+          <div class="space-y-2 p-3 rounded-xl border border-amber-200 bg-amber-50/40">
+            <div class="text-xs font-bold text-amber-900">Koreksi jenis paket & sesi terpakai</div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-700 mb-1">Jenis paket</label>
+              <select id="pc-pkg" onchange="updatePackageCorrectionPreview_()" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white">${planOpts}</select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-700 mb-1">Sesi terpakai</label>
+              <input type="number" id="pc-used" min="0" value="${p.sessions_used}" oninput="updatePackageCorrectionPreview_()" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white" />
+            </div>
+            <div id="pc-preview" class="text-[11px] text-slate-700 p-2 rounded-lg bg-white border border-amber-200"></div>
+            <button type="button" onclick="submitPackageCorrection('${escapeHtml(p.id)}')" class="rtc-touch-btn w-full py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-xl">Simpan Koreksi</button>
           </div>
           <div class="space-y-1.5 p-3 rounded-xl border border-slate-200 bg-slate-50/60">
-            <div class="text-xs font-bold text-slate-900">B. Salah paket yang terlaksana — koreksi pemakaian sesi</div>
-            <p class="text-[11px] text-slate-600">Pindahkan pemotongan sesi ke paket lain milik layanan yang sama, atau kembalikan ke sisa paket ini.</p>
+            <div class="text-xs font-bold text-slate-900">Salah paket yang terlaksana — pindahkan pemakaian sesi</div>
+            <p class="text-[11px] text-slate-600">Pindahkan pemotongan satu sesi ke paket lain milik layanan yang sama, atau kembalikan ke sisa paket ini.</p>
             ${usageRows}
           </div>
         </div>`, { size: 'lg' });
+      updatePackageCorrectionPreview_();
       refreshIcons();
     }
 
-    async function submitPackagePlanCorrection(purchaseId) {
-      const reason = (document.getElementById('pc-reason') || {}).value || '';
+    function updatePackageCorrectionPreview_() {
+      const d = STATE.pkgCorr; if (!d) return;
+      const p = d.purchase;
+      const sel = document.getElementById('pc-pkg'), inp = document.getElementById('pc-used'), box = document.getElementById('pc-preview');
+      if (!sel || !inp || !box) return;
+      const opt = sel.options[sel.selectedIndex];
+      const price = Number(opt.getAttribute('data-price') || 0), cnt = Number(opt.getAttribute('data-count') || 0);
+      inp.max = cnt;
+      let used = parseInt(inp.value || '0', 10); if (isNaN(used) || used < 0) used = 0;
+      const planChanged = sel.value !== p.package_id;
+      const rem = cnt - used;
+      let html = `Setelah koreksi: terpakai <strong>${used}/${cnt}</strong>${used > cnt ? ' <span class="text-rose-600 font-semibold">(melebihi jenis paket)</span>' : (rem <= 0 ? ' <span class="text-rose-600 font-semibold">• paket habis</span>' : ' • sisa ' + rem)}.`;
+      html += planChanged
+        ? `<br>Nominal terbayar menjadi <strong>${formatRupiah(price)}</strong> (sebelumnya ${formatRupiah(p.total_paid)}); transaksi pembayaran ikut disesuaikan.`
+        : `<br>Jenis paket tetap, nominal terbayar tidak berubah (${formatRupiah(p.total_paid)}).`;
+      box.innerHTML = html;
+    }
+
+    async function submitPackageCorrection(purchaseId) {
+      const d = STATE.pkgCorr; if (!d) return;
+      const reason = ((document.getElementById('pc-reason') || {}).value || '').trim();
       const pkg = (document.getElementById('pc-pkg') || {}).value || '';
-      if (reason.trim().length < 5) { showToast('Isi alasan koreksi (minimal 5 karakter).', 'error'); return; }
-      if (!pkg) { showToast('Pilih paket pengganti.', 'error'); return; }
-      if (!(await confirmDialog('Ganti paket pada pembelian ini? Sesi terpakai dan pembayaran tetap; status lunas dihitung ulang.'))) return;
-      const res = await callServer('correctPackagePurchasePlan', { token: STATE.token, purchase_id: purchaseId, package_id: pkg, reason: reason.trim() });
+      const used = parseInt((document.getElementById('pc-used') || {}).value || '', 10);
+      if (reason.length < 5) { showToast('Isi alasan koreksi (minimal 5 karakter).', 'error'); return; }
+      if (isNaN(used) || used < 0) { showToast('Isi sesi terpakai dengan benar.', 'error'); return; }
+      const planChanged = pkg && pkg !== d.purchase.package_id;
+      const usedChanged = used !== Number(d.purchase.sessions_used);
+      if (!planChanged && !usedChanged) { showToast('Belum ada perubahan jenis paket atau sesi terpakai.', 'error'); return; }
+      const msg = (planChanged ? 'Jenis paket diganti dan nominal terbayar disesuaikan dengan harga paket baru.\n' : '') + (usedChanged ? 'Sesi terpakai diubah menjadi ' + used + '.\n' : '') + 'Lanjutkan koreksi?';
+      if (!(await confirmDialog(msg, { danger: false, confirmText: 'Simpan Koreksi' }))) return;
+      const res = await callServer('correctPackagePurchasePlan', { token: STATE.token, purchase_id: purchaseId, package_id: planChanged ? pkg : '', sessions_used: usedChanged ? used : '', reason: reason });
       showToast((res && res.message) || 'Selesai.', res && res.success ? 'success' : 'error');
-      if (res && res.success) { closeModal(); renderActiveTabContent(); }
+      if (res && res.success) { if (STATE.cache && STATE.cache.clear) STATE.cache.clear(); closeModal(); renderActiveTabContent(); }
     }
 
     async function submitPackageUsageCorrection(i) {
@@ -7007,20 +7184,18 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
       }
     }
 
-    async function handleDeletePackagePurchase(purchaseId, purchaseCode) {
-      if (!(await confirmDialog(`Hapus tagihan paket ${purchaseCode}? Riwayat alokasi pembayaran terkait juga akan dihapus.`))) return;
-      const res = await callServer('deletePackagePurchaseRecord', {
-        token: STATE.token,
-        purchase_id: purchaseId
-      });
+    async function handleDeletePackagePurchase(purchaseId, purchaseCode, usedSessions, totalPaid) {
+      const msg = 'Paket ' + purchaseCode + ' dihapus permanen karena salah input.\n'
+        + (Number(totalPaid) > 0 ? 'Pembayaran paket ini (' + formatRupiah(totalPaid) + ') ikut dihapus dari catatan keuangan dan tidak tertinggal di layanan lain.\n' : '')
+        + (Number(usedSessions) > 0 ? 'Sesi terapi yang sudah terlaksana tetap tercatat; hanya potongan paketnya dilepas.\n' : '')
+        + 'Tindakan ini tidak dapat dibatalkan.';
+      const reason = await askReasonDialog_('Hapus paket terapi', msg, { confirmText: 'Hapus Paket' });
+      if (!reason) return;
+      const res = await callServer('deletePackagePurchaseRecord', { token: STATE.token, purchase_id: purchaseId, reason: reason });
       if (res && res.success) {
         showToast(res.message, 'success');
-        if (STATE.cache && typeof STATE.cache.clear === 'function') {
-          STATE.cache.clear();
-        }
-        if (STATE.pagination && STATE.pagination.packages) {
-          STATE.pagination.packages.page = 1;
-        }
+        if (STATE.cache && typeof STATE.cache.clear === 'function') STATE.cache.clear();
+        if (STATE.pagination && STATE.pagination.packages) STATE.pagination.packages.page = 1;
         await renderActiveTabContent();
       } else {
         showToast((res && res.message) || 'Gagal menghapus pembelian paket.', 'error');
@@ -7194,7 +7369,7 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
                 ${logs.length === 0 ? '<div class="py-4 text-center text-xs text-slate-400">Tidak ada log ditemukan.</div>' : logs.map(l => `
                   <div class="py-2 text-xs">
                     <div class="font-bold text-slate-800 truncate">${escapeHtml(l.action)}</div>
-                    <div class="text-[11px] text-slate-500 truncate">[${escapeHtml(l.module)}] ${escapeHtml(l.actor_role)} • <span class="font-mono text-slate-400">${escapeHtml(l.created_at)}</span></div>
+                    <div class="text-[11px] text-slate-500 truncate">[${escapeHtml(l.module)}] ${escapeHtml(l.actor_role)} • <span class="font-mono text-slate-400">${escapeHtml(fmtWibShort_(l.created_at))}</span></div>
                   </div>`).join('')}
               </div>
               ${renderPager(audPag, 'changeAuditPage', 'log')}
