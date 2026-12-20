@@ -2915,8 +2915,8 @@
             <div>HP/WA: <strong>${escapeHtml(ga.phone || '-')}</strong></div>
           </div>
           ${(ga.account_status === 'pending_activation' || !ga.has_login_account) ? `
-          <button type="button" id="btn-reissue-act" onclick="handleReissueActivation(${jsq(ga.guardian_id)}, ${jsq(ga.user_id)}, ${jsq(ga.full_name)})" class="rtc-touch-btn w-full px-3 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold">${ga.has_login_account ? 'Buat Ulang Tautan/Token Aktivasi' : 'Buat Login & Token Aktivasi'}</button>
-          <p class="text-[11px] text-slate-500 -mt-1">${ga.has_login_account ? 'Wali menunggu aktivasi: terbitkan token baru (berlaku 72 jam); token lama tidak berlaku lagi.' : 'Wali belum punya login portal: buat login dan terbitkan token aktivasi.'}</p>` : ''}
+          <button type="button" id="btn-reissue-act" onclick="handleReissueActivation(${jsq(ga.guardian_id)}, ${jsq(ga.user_id)}, ${jsq(ga.full_name)})" class="rtc-touch-btn w-full px-3 py-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold">${ga.has_login_account ? 'Buat Ulang Tautan/Token Aktivasi' : 'Buat Login & Token Aktivasi'}</button>
+          <p class="text-[11px] text-slate-500">${ga.has_login_account ? 'Wali menunggu aktivasi: terbitkan token baru (berlaku 72 jam); token lama tidak berlaku lagi.' : 'Wali belum punya login portal: buat login dan terbitkan token aktivasi.'}</p>` : ''}
           <div class="grid grid-cols-2 gap-2">
             <button onclick="openResetGuardianPasswordModal(${jsq(ga.guardian_id)}, ${jsq(ga.user_id)})" class="px-2.5 py-2 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold">Reset Password</button>
             ${role === 'owner' ? `<button onclick="closeModal(); handleDeleteGuardianAccount(${jsq(ga.guardian_id)}, ${jsq(ga.user_id)}, ${jsq(ga.full_name)})" class="px-2.5 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold">Hapus Akun</button>` : ''}
@@ -2975,9 +2975,9 @@
         </div>
 
         ${(gSum.pending_activation > 0) ? `
-          <div class="saas-card p-3 mb-3 flex items-center justify-between gap-2 border-amber-200 bg-amber-50/50">
+          <div class="saas-card p-3 mb-3 flex items-center justify-between gap-2 border-amber-200 bg-amber-50/60">
             <div class="text-xs text-amber-900"><strong>${gSum.pending_activation} wali menunggu aktivasi.</strong> <span class="hidden sm:inline">Terbitkan token aktivasi baru sekaligus (token lama dicabut).</span></div>
-            <button type="button" onclick="openReissueBulkModal(${Number(gSum.pending_activation) || 0})" class="rtc-touch-btn shrink-0 px-3 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold">Aktivasi Ulang Semua</button>
+            <button type="button" onclick="openReissueBulkModal(${Number(gSum.pending_activation) || 0})" class="rtc-touch-btn shrink-0 px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold">Aktivasi Ulang Semua</button>
           </div>` : ''}
 
         ${rows.length === 0 ? `
@@ -3066,7 +3066,7 @@
         <div class="space-y-3 text-xs text-slate-700">
           <p><strong>${n} wali</strong> berstatus "Menunggu aktivasi" akan mendapat token aktivasi baru (berlaku 72 jam). Token lama dicabut. Wali yang sudah aktif tidak tersentuh.</p>
           <label class="flex items-start gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200"><input type="checkbox" id="bulk-act-mail" class="mt-0.5" /><span>Kirim juga lewat email ke wali & owner <span class="text-slate-500">(lebih lambat; bisa dikirim lewat WhatsApp dari hasilnya)</span></span></label>
-          <button type="button" id="btn-bulk-act" onclick="handleReissueBulk()" class="rtc-touch-btn w-full py-2.5 bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold rounded-xl">Terbitkan Token Sekarang</button>
+          <button type="button" id="btn-bulk-act" onclick="handleReissueBulk()" class="rtc-touch-btn w-full py-2.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-xl">Terbitkan Token Sekarang</button>
         </div>`);
     }
     async function handleReissueBulk() {
@@ -5139,7 +5139,7 @@
           <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
             Jenis tindakan jadwal ini akan diubah dari <strong>${lbl(d.from_type)}</strong> menjadi <strong>${lbl(d.to_type)}</strong>.
           </div>
-          ${items.length ? `<div class="text-xs text-slate-700"><div class="font-semibold mb-1">Data berikut dihapus (jejaknya tersimpan di log audit):</div><ul class="list-disc pl-4 space-y-0.5">${items.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ul><p class="mt-1 text-[11px] text-slate-500">Terapis mengisi ulang catatan yang benar setelah koreksi.</p></div>` : '<p class="text-xs text-slate-600">Belum ada catatan/pengajuan yang terikat pada jadwal ini.</p>'}
+          ${items.length ? `<div class="text-xs text-slate-700"><div class="font-semibold mb-1">Data berikut dihapus (jejaknya tersimpan di log audit):</div><ul class="list-disc pl-6 space-y-0.5">${items.map(x => '<li>' + escapeHtml(x) + '</li>').join('')}</ul><p class="mt-1 text-[11px] text-slate-500">Terapis mengisi ulang catatan yang benar setelah koreksi.</p></div>` : '<p class="text-xs text-slate-600">Belum ada catatan/pengajuan yang terikat pada jadwal ini.</p>'}
           <p class="text-[11px] text-slate-600">${escapeHtml(pkgNote)} Tagihan asesmen yang sudah lunas tidak diubah.</p>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Alasan koreksi * <span class="font-normal text-slate-500">(tercatat di log audit)</span></label>
