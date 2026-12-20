@@ -2914,6 +2914,9 @@
             <div>Email: <strong class="break-all">${escapeHtml(ga.email || '-')}</strong></div>
             <div>HP/WA: <strong>${escapeHtml(ga.phone || '-')}</strong></div>
           </div>
+          ${(ga.account_status === 'pending_activation' || !ga.has_login_account) ? `
+          <button type="button" id="btn-reissue-act" onclick="handleReissueActivation(${jsq(ga.guardian_id)}, ${jsq(ga.user_id)}, ${jsq(ga.full_name)})" class="rtc-touch-btn w-full px-3 py-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold">${ga.has_login_account ? 'Buat Ulang Tautan/Token Aktivasi' : 'Buat Login & Token Aktivasi'}</button>
+          <p class="text-[11px] text-slate-500 -mt-1">${ga.has_login_account ? 'Wali menunggu aktivasi: terbitkan token baru (berlaku 72 jam); token lama tidak berlaku lagi.' : 'Wali belum punya login portal: buat login dan terbitkan token aktivasi.'}</p>` : ''}
           <div class="grid grid-cols-2 gap-2">
             <button onclick="openResetGuardianPasswordModal(${jsq(ga.guardian_id)}, ${jsq(ga.user_id)})" class="px-2.5 py-2 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold">Reset Password</button>
             ${role === 'owner' ? `<button onclick="closeModal(); handleDeleteGuardianAccount(${jsq(ga.guardian_id)}, ${jsq(ga.user_id)}, ${jsq(ga.full_name)})" class="px-2.5 py-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold">Hapus Akun</button>` : ''}
@@ -2948,6 +2951,7 @@
       const gPag = (res && res.data && res.data.pagination) || { page: 1, totalPages: 1, total: 0, hasPrevPage: false, hasNextPage: false };
       const rows = (res && res.success && res.data && Array.isArray(res.data.rows)) ? res.data.rows : [];
       STATE.latestGuardianAccounts = rows;
+      const gSum = (res && res.data && res.data.summary) || {};
 
       container.innerHTML = `
         <div class="flex flex-row items-center justify-between gap-2 mb-3">
@@ -2969,6 +2973,12 @@
               class="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-200 focus:outline-none focus:border-sky-600" />
           </div>
         </div>
+
+        ${(gSum.pending_activation > 0) ? `
+          <div class="saas-card p-3 mb-3 flex items-center justify-between gap-2 border-amber-200 bg-amber-50/50">
+            <div class="text-xs text-amber-900"><strong>${gSum.pending_activation} wali menunggu aktivasi.</strong> <span class="hidden sm:inline">Terbitkan token aktivasi baru sekaligus (token lama dicabut).</span></div>
+            <button type="button" onclick="openReissueBulkModal(${Number(gSum.pending_activation) || 0})" class="rtc-touch-btn shrink-0 px-3 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold">Aktivasi Ulang Semua</button>
+          </div>` : ''}
 
         ${rows.length === 0 ? `
           <div class="saas-card p-8 text-center">
@@ -2993,6 +3003,87 @@
       }
       refreshIcons();
       if (window.RTC_AVATAR) RTC_AVATAR.hydrateList(container);   // V77: foto/avatar akun wali (miniatur, 1 panggilan)
+    }
+
+    /* ---------- V81.2: aktivasi ulang akun portal wali (dari menu Portal Wali) ---------- */
+    function copyText_(text) {
+      const done = function () { showToast('Disalin.', 'success'); };
+      try {
+        if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).then(done, function () { copyFallback_(text, done); }); return; }
+      } catch (e) {}
+      copyFallback_(text, done);
+    }
+    function copyFallback_(text, done) {   // iOS/Android lama: textarea + execCommand
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.top = '0'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+      try { document.execCommand('copy'); done(); } catch (e) { showToast('Tidak bisa menyalin otomatis. Tekan lama pada token lalu pilih Salin.', 'error'); }
+      ta.remove();
+    }
+    function activationMessage_(r) {
+      const base = location.origin + location.pathname.replace(/index\.html$/, '');
+      return 'Halo ' + (r.full_name || '') + ', berikut token aktivasi akun Portal Wali RTC CARE: ' + r.token + ' (berlaku 72 jam).\nBuka ' + base + ' lalu pilih "Aktivasi di sini", masukkan email ' + r.email + ' dan token tersebut, kemudian buat kata sandi Anda.';
+    }
+    function activationResultRowHtml_(r, i) {
+      if (r.skipped) return `<div class="p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-600"><strong>${escapeHtml(r.full_name || r.email)}</strong> — dilewati: ${escapeHtml(r.skipped)}</div>`;
+      const wa = r.wa_number ? 'https://wa.me/' + encodeURIComponent(r.wa_number) + '?text=' + encodeURIComponent(activationMessage_(r)) : '';
+      return `<div class="p-2.5 rounded-xl border border-slate-200 bg-white space-y-1.5">
+        <div class="text-xs font-bold text-slate-900">${escapeHtml(r.full_name || '-')} <span class="font-normal text-slate-500 break-all">• ${escapeHtml(r.email)}</span></div>
+        <div class="px-2.5 py-2 rounded-lg bg-slate-100 border border-slate-200 font-mono text-sm font-bold text-slate-900 select-all break-all">${escapeHtml(r.token)}</div>
+        <div class="text-[11px] text-slate-500">Berlaku 72 jam${r.created_login ? ' • login baru dibuat' : ''}${r.email_note ? ' • ' + escapeHtml(r.email_note) : ''}</div>
+        <div class="flex gap-1.5">
+          <button type="button" onclick="copyText_(${jsq(activationMessage_(r))})" class="rtc-touch-btn flex-1 px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">Salin Pesan</button>
+          <button type="button" onclick="copyText_(${jsq(r.token)})" class="rtc-touch-btn px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">Salin Token</button>
+          ${wa ? `<a href="${wa}" target="_blank" rel="noopener" class="rtc-touch-btn flex-1 text-center px-2.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">WhatsApp</a>` : ''}
+        </div></div>`;
+    }
+    function showActivationResults_(results, title) {
+      const ok = results.filter(r => !r.skipped);
+      STATE.lastActivation = ok;
+      openModal(title, `
+        <div class="space-y-3">
+          <p class="text-[11px] text-slate-600">Sampaikan token kepada wali secara aman. Token hanya ditampilkan sekarang; bila hilang, terbitkan ulang.</p>
+          ${ok.length > 1 ? `<button type="button" onclick="copyText_(STATE.lastActivation.map(r => r.full_name + ' (' + r.email + '): ' + r.token).join('\\n'))" class="rtc-touch-btn w-full px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">Salin semua token</button>` : ''}
+          <div class="space-y-2">${results.map(activationResultRowHtml_).join('')}</div>
+        </div>`, { size: 'lg' });
+    }
+    async function handleReissueActivation(guardianId, userId, fullName) {
+      const btn = document.getElementById('btn-reissue-act');
+      if (btn) { if (btn.disabled) return; btn.disabled = true; btn.textContent = 'Memproses...'; }
+      const res = await callServer('regenerateGuardianActivation', { token: STATE.token, guardian_id: guardianId, user_id: userId, send_email: true });
+      if (res && res.success) {
+        if (STATE.cache && typeof STATE.cache.clear === 'function') STATE.cache.clear();
+        showToast(res.message, 'success');
+        showActivationResults_([res.data], 'Token Aktivasi Baru — ' + (fullName || ''));
+        renderActiveTabContent();
+      } else {
+        if (btn) { btn.disabled = false; btn.textContent = 'Buat Ulang Tautan/Token Aktivasi'; }
+        showToast((res && res.message) || 'Gagal menerbitkan token aktivasi.', 'error');
+      }
+    }
+    function openReissueBulkModal(n) {
+      openModal('Aktivasi Ulang Semua Wali', `
+        <div class="space-y-3 text-xs text-slate-700">
+          <p><strong>${n} wali</strong> berstatus "Menunggu aktivasi" akan mendapat token aktivasi baru (berlaku 72 jam). Token lama dicabut. Wali yang sudah aktif tidak tersentuh.</p>
+          <label class="flex items-start gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200"><input type="checkbox" id="bulk-act-mail" class="mt-0.5" /><span>Kirim juga lewat email ke wali & owner <span class="text-slate-500">(lebih lambat; bisa dikirim lewat WhatsApp dari hasilnya)</span></span></label>
+          <button type="button" id="btn-bulk-act" onclick="handleReissueBulk()" class="rtc-touch-btn w-full py-2.5 bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold rounded-xl">Terbitkan Token Sekarang</button>
+        </div>`);
+    }
+    async function handleReissueBulk() {
+      const btn = document.getElementById('btn-bulk-act');
+      if (btn) { if (btn.disabled) return; btn.disabled = true; btn.textContent = 'Memproses...'; }
+      const mail = !!((document.getElementById('bulk-act-mail') || {}).checked);
+      const res = await callServer('regenerateGuardianActivationBulk', { token: STATE.token, send_email: mail });
+      if (res && res.success && res.data) {
+        if (STATE.cache && typeof STATE.cache.clear === 'function') STATE.cache.clear();
+        closeModal();
+        showToast(res.message, 'success');
+        showActivationResults_(res.data.results || [], 'Token Aktivasi Baru (' + (res.data.issued || 0) + ' wali)');
+        renderActiveTabContent();
+      } else {
+        if (btn) { btn.disabled = false; btn.textContent = 'Terbitkan Token Sekarang'; }
+        showToast((res && res.message) || 'Gagal menerbitkan token aktivasi.', 'error');
+      }
     }
 
     function changeGuardianPage(p) {
