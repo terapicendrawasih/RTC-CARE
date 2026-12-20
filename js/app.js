@@ -1683,7 +1683,7 @@
                               <span class="font-semibold text-slate-800">${escapeHtml(en.service_name)}</span>
                               <span class="text-slate-500"> • Terapis Utama: <strong>${escapeHtml(en.primary_therapist_name || 'Belum Ditentukan')}</strong></span>
                               <div class="mt-1">${en.package_has
-                                ? `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${Number(en.package_remaining_sessions) > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'}">Paket aktif: terpakai ${Math.max(0, (Number(en.package_total_sessions) || 0) - (Number(en.package_remaining_sessions) || 0))}/${Number(en.package_total_sessions) || 0} sesi${Number(en.package_remaining_sessions) > 0 ? '' : ' • habis'}</span>`
+                                ? `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${Number(en.package_remaining_sessions) > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'}">Paket berjalan: terpakai ${en.package_used_sessions !== undefined ? Number(en.package_used_sessions) || 0 : Math.max(0, (Number(en.package_total_sessions) || 0) - (Number(en.package_remaining_sessions) || 0))}/${Number(en.package_total_sessions) || 0} sesi${Number(en.package_remaining_sessions) > 0 ? '' : ' • habis'}</span>`
                                 : '<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border bg-slate-50 text-slate-500 border-slate-200">Belum ada paket aktif</span>'}</div>
                             </div>
                             <button onclick="openClinicalDrawerModal(${jsq(en.enrollment_id)}, ${jsq(c.full_name)}, ${jsq(en.service_code)})"
@@ -2798,7 +2798,7 @@
             </div>
             <label class="inline-flex items-center gap-2 text-xs text-slate-700 pt-1">
               <input type="checkbox" id="edit-pt-guardian-portal" ${portalChecked ? 'checked' : ''} class="rounded border-slate-300" />
-              <span>Aktifkan & siapkan akses Portal Wali pasien (membuat akun/token aktivasi jika belum ada)</span>
+              <span>Aktifkan & siapkan akses Portal Wali pasien (akun/token aktivasi dibuat hanya bila nama & email wali terisi; mengubah data wali memperbarui akun portal yang sama, tidak membuat akun baru)</span>
             </label>
           </div>
 
@@ -2840,7 +2840,7 @@
     }
 
     async function handleDeletePatient(patientId, fullName) {
-      if (!(await confirmDialog(`Hapus data pasien "${fullName}"? Penugasan layanan, akses wali, dan jadwal mendatang terkait akan dinonaktifkan/dibatalkan.`))) return;
+      if (!(await confirmDialog(`Hapus data pasien "${fullName}"?\nSeluruh layanan (enrollment), jadwal, sesi, paket, tagihan, dan pembayarannya ikut dihapus dari hitungan. Akun portal wali atas nama anak ini juga ikut dihapus bila wali tidak memiliki anak aktif lain (bila masih ada anak lain, akun wali tetap dan hanya tautan anak ini yang dilepas). Rekam klinis tersimpan tersembunyi. Tindakan ini tidak dapat dibatalkan.`, { confirmText: 'Hapus Pasien' }))) return;
       const res = await callServer('deletePatientRecord', {
         token: STATE.token,
         patient_id: patientId
