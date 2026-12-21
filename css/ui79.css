@@ -6,3 +6,27 @@
 @media (prefers-reduced-motion:reduce){.rtc-kpi-click{transition:none}}
 /* V80.1: lembar dialog di HP — tombol aksi terbawah tidak menempel pada tepi/indikator beranda iOS */
 @media (max-width:639px){#modal-body{padding-bottom:calc(1.25rem + env(safe-area-inset-bottom,0px))}}
+
+/* ===== V82 ===== */
+/* "Lihat semua": baris tambahan memakai tata letak yang sama dengan baris awal (kelas lama .rtc-more bentrok dengan menu aksi -> display:contents) */
+.rtc-xrow.hidden{display:none !important}
+.rtc-plist > .rtc-morebtn{grid-column:1 / -1;border-top:0;min-height:44px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.rtc-morebtn{min-height:44px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.rtc-morebtn:active{background:#f8fafc}
+.rtc-prow-go{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.rtc-prow-go:active{background:#f8fafc}
+.rtc-prow-go:focus-visible{outline:2px solid #0369a1;outline-offset:-2px}
+/* pencarian + sortir satu baris (desktop & HP) */
+.rtc-searchbar{display:flex;align-items:center;gap:8px}
+.rtc-searchbar-grow{flex:1 1 auto;min-width:0}
+.rtc-sortbox{flex:0 0 auto;display:block;position:relative}
+.rtc-sortbox select{height:40px;max-width:150px;padding:0 26px 0 10px;font-size:12px;font-weight:600;color:#334155;border:1px solid #e2e8f0;border-radius:8px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center;-webkit-appearance:none;appearance:none;cursor:pointer}
+.rtc-sortbox select:focus{outline:none;border-color:#0284c7}
+@media (max-width:639px){.rtc-sortbox select{font-size:14px;height:42px;max-width:118px;padding-right:22px}}
+.rtc-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* ekspor rekam klinis: daftar centang cakupan */
+.rtc-exp-opt{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:12px;cursor:pointer;min-height:48px;-webkit-tap-highlight-color:transparent}
+.rtc-exp-opt:hover{border-color:#7dd3fc;background:rgba(240,249,255,.5)}
+.rtc-exp-opt.is-on{border-color:#38bdf8;background:#f0f9ff}
+.rtc-exp-opt input[type=checkbox]{width:20px;height:20px;margin-top:1px;flex:0 0 auto;accent-color:#0284c7}
+.rtc-exp-sub{margin-left:14px;padding-left:12px;border-left:2px solid #e2e8f0;display:grid;gap:8px}

@@ -50,7 +50,7 @@
       activeTab: 'dashboard',
       catalogs: { services: [], rooms: [], packages: [] },
       pagination: {
-        patients: { page: 1, limit: 15, search: '' },
+        patients: { page: 1, limit: 15, search: '', sort: '' },
         appointments: { page: 1, limit: 10, search: '', date: '', status: '' },
         packages: { page: 1, limit: 10, search: '' },
         charges: { page: 1, limit: 5, search: '', type: '', status: '' },
@@ -1453,9 +1453,18 @@
       document.body.dataset.aspectRatio = String(Number((w / Math.max(h, 1)).toFixed(2)));
     }
 
+    /** V82: tujuan kartu ringkasan per peran bila server belum mengirim `target` (mis. hasil cache lama). */
+    function dashTargetFor_(role, idx, m) {
+      if (m && m.target) return m.target;
+      const map = { owner: ['patients', 'schedule', 'supervision', 'billing'], admin: ['patients', 'schedule', 'schedule', 'billing'],
+        terapis: ['patients', 'schedule', 'patients', 'supervision'], wali: ['patients', 'schedule', 'patients', 'billing'] };
+      return (map[role] || [])[idx] || '';
+    }
+    /** V82: baris ringkasan (jadwal hari ini dll.) dapat diketuk menuju halaman terkait. */
+    function dashRowGo_(target) { return ` role="button" tabindex="0" onclick="dashGo_('${target}', {})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();dashGo_('${target}', {})}"`; }
     /** V79: kartu Pelayanan di dashboard menuju halaman yang memuat datanya. */
     function dashGo_(target, meta) {
-      const tabs = { patients: 'patients', schedule: 'schedules', supervision: 'supervision', billing: 'billing' };
+      const tabs = { patients: 'patients', schedule: 'schedules', supervision: 'supervision', billing: 'billing', fees: 'fees' };
       const tab = tabs[target];
       if (!tab) return;
       if (!(getNavItemsForRole(STATE.user.activeRole) || []).some(n => n.id === tab)) return;
@@ -1637,7 +1646,7 @@
         ` : '';
 
         const todayRows_ = d.todayAppointments.map(a => `
-          <div class="rtc-prow" style="cursor:default">
+          <div class="rtc-prow rtc-prow-go"${dashRowGo_('schedule')} aria-label="Buka jadwal ${escapeHtml(a.patient_name)}">
             <span class="rtc-time"><span>${escapeHtml(a.start_time)}</span><i>${escapeHtml(a.end_time)}</i></span>
             <span class="min-w-0 flex-1">
               <span class="block text-sm font-bold text-slate-900 leading-snug rtc-clamp2">${escapeHtml(a.patient_name)}</span>
@@ -1707,8 +1716,9 @@
         { bg: '#fef3c7', fg: '#b45309', icon: 'clipboard-check' },
         { bg: '#e0f2fe', fg: '#0369a1', icon: 'wallet' }
       ];
-      const metricsHtml = Array.isArray(d.metrics) ? d.metrics.map((m, idx) => {
+      const metricsHtml = Array.isArray(d.metrics) ? d.metrics.map((m0, idx) => {
         const st = kpiStyles[idx % kpiStyles.length];
+        const m = Object.assign({}, m0, { target: dashTargetFor_(d.role, idx, m0) });
         const goTarget_ = m.target ? ` role="button" tabindex="0" data-go="${escapeHtml(m.target)}" aria-label="${escapeHtml(m.label)}: buka halaman terkait" onclick="dashGo_('${escapeHtml(m.target)}', ${escapeHtml(JSON.stringify(m.meta || {}))})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();dashGo_('${escapeHtml(m.target)}', ${escapeHtml(JSON.stringify(m.meta || {}))})}"` : '';
         return `
           <div class="saas-card rtc-kpi-card rtc-kpi${m.target ? ' rtc-kpi-click' : ''}" style="--kpi-bg:${st.bg};--kpi-fg:${st.fg};"${goTarget_}>
@@ -2444,7 +2454,7 @@
       }
 
       // ===== Mode daftar ringkas =====
-      const payload = { token: STATE.token, page: pState.page, limit: pState.limit, search: pState.search };
+      const payload = { token: STATE.token, page: pState.page, limit: pState.limit, search: pState.search, sort: role === 'wali' ? '' : (pState.sort || '') };
       let autoOpened = false;
       const paint = function (res) {
         if (autoOpened || staleSeq('patients', __seq) || STATE.activeTab !== 'patients') return;
@@ -2477,8 +2487,12 @@
             ` : ''}
           </div>
 
-          <div class="saas-card p-3 mb-3">
-            ${searchBoxHtml_('search-patient-input', pState.search, 'Cari nama pasien atau nomor RM...')}
+          <div class="saas-card p-3 mb-3 rtc-searchbar">
+            <div class="rtc-searchbar-grow">${searchBoxHtml_('search-patient-input', pState.search, 'Cari nama / No. RM...')}</div>
+            ${role === 'wali' ? '' : `<label class="rtc-sortbox"><span class="rtc-sr">Urutkan pasien</span>
+              <select id="sort-patient-select" aria-label="Urutkan pasien" onchange="changePatientSort(this.value)">
+                ${[['', 'Urutan awal'], ['name_asc', 'Nama A–Z'], ['name_desc', 'Nama Z–A'], ['rm_asc', 'No. RM ↑'], ['rm_desc', 'No. RM ↓']].map(o => `<option value="${o[0]}" ${(pState.sort || '') === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}
+              </select></label>`}
           </div>
 
           <div class="saas-card overflow-hidden rtc-plist">
@@ -2503,6 +2517,12 @@
         restore();
       };
       await readSWR('getPatients', payload, paint);
+    }
+
+    function changePatientSort(v) {
+      STATE.pagination.patients.sort = String(v || '');
+      STATE.pagination.patients.page = 1;
+      renderActiveTabContent();
     }
 
     function changePatientPage(newPage) {
@@ -2959,10 +2979,6 @@
             <h1 class="text-base sm:text-lg font-bold text-slate-900">Portal Wali & Akses Enrollment</h1>
             <p class="hidden lg:block text-xs text-slate-500">Daftar akun portal wali beserta anak & layanan (enrollment) aktif yang terhubung</p>
           </div>
-          <button onclick="openNewPatientModal()" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl">
-            <i data-lucide="user-plus" class="w-4 h-4"></i>
-            <span>Pasien & Wali Baru</span>
-          </button>
         </div>
 
         <div class="saas-card p-3 mb-4">
@@ -3291,51 +3307,71 @@
         ? 'Semua Bulan (Akumulasi Keseluruhan)'
         : `${matchedMonthObj ? matchedMonthObj.month_label : selectedMonth} (${selectedMonth})`;
 
-      const rowsData = allDetails.map(ed => {
-        if (selectedMonth === 'ALL') {
-          return {
-            patient_name: ed.patient_name || '-',
-            rm_number: ed.rm_number || '-',
-            enrollment_code: ed.enrollment_code || '-',
-            service_code: ed.service_code || '-',
-            service_name: ed.service_name || '-',
-            services_count: Number(ed.total_services || 0),
-            completed_sessions: Number(ed.completed_sessions || 0),
-            noshow_sessions: Number(ed.noshow_sessions || 0),
-            fee: Number(ed.total_fee || 0)
-          };
+      // V82: rincian per enrollment lengkap dengan tanggal tiap tindakan (sumber: enrollment_details[].actions dari server)
+      const inMonth_ = d => selectedMonth === 'ALL' || String(d || '').slice(0, 7) === selectedMonth;
+      const groups = allDetails.map(ed => {
+        let acts = Array.isArray(ed.actions) ? ed.actions.filter(x => inMonth_(x.date)) : null;
+        let legacy = null;
+        if (acts === null) {
+          // payload lama tanpa rincian tanggal: tampilkan ringkasan agar laporan tetap benar
+          const md = selectedMonth === 'ALL' ? null : ((ed.month_details && ed.month_details[selectedMonth]) || null);
+          const fee = selectedMonth === 'ALL' ? Number(ed.total_fee || 0) : (md ? Number(md.fee || 0) : 0);
+          const cnt = selectedMonth === 'ALL' ? Number(ed.total_services || 0) : (md ? Number(md.services_count || 0) : 0);
+          if (fee > 0 || cnt > 0) legacy = { fee: fee, count: cnt };
+          acts = [];
         }
-        const md = (ed.month_details && ed.month_details[selectedMonth]) ? ed.month_details[selectedMonth] : null;
+        acts = acts.slice().sort((x, y) => (String(x.date) + ' ' + String(x.time)).localeCompare(String(y.date) + ' ' + String(y.time)));
+        const fee = legacy ? legacy.fee : acts.reduce((t, x) => t + (Number(x.fee) || 0), 0);
         return {
-          patient_name: ed.patient_name || '-',
-          rm_number: ed.rm_number || '-',
-          enrollment_code: ed.enrollment_code || '-',
-          service_code: ed.service_code || '-',
-          service_name: ed.service_name || '-',
-          services_count: md ? Number(md.services_count || 0) : 0,
-          completed_sessions: md ? Number(md.completed_sessions || 0) : 0,
-          noshow_sessions: md ? Number(md.noshow_sessions || 0) : 0,
-          fee: md ? Number(md.fee || 0) : 0
+          patient_name: ed.patient_name || '-', rm_number: ed.rm_number || '-', enrollment_code: ed.enrollment_code || '-',
+          service_code: ed.service_code || '-', service_name: ed.service_name || '-',
+          acts: acts, legacy: legacy, fee: fee,
+          done: acts.filter(x => x.kind !== 'No-Show').length, ns: acts.filter(x => x.kind === 'No-Show').length
         };
-      }).filter(item => selectedMonth === 'ALL' || item.services_count > 0 || item.completed_sessions > 0 || item.noshow_sessions > 0);
+      }).filter(g => g.acts.length > 0 || g.legacy)
+        .sort((x, y) => String(x.patient_name).localeCompare(String(y.patient_name), 'id') || String(x.service_code).localeCompare(String(y.service_code)));
 
-      const totalServices = rowsData.reduce((acc, x) => acc + x.services_count, 0);
-      const totalFee = rowsData.reduce((acc, x) => acc + x.fee, 0);
-
-      const tableRowsHtml = rowsData.length === 0
-        ? `<tr><td colspan="5" style="padding:10px;text-align:center;color:#64748b;">Tidak ada layanan/enrollment yang dikerjakan pada periode ini.</td></tr>`
-        : rowsData.map(r => `
-            <tr>
-              <td style="padding:8px;border-bottom:1px solid #e2e8f0;">
-                <div style="font-weight:700;">${escapeHtml(r.patient_name)} (${escapeHtml(r.rm_number)})</div>
-                <div style="font-size:11px;color:#64748b;">Enrollment: ${escapeHtml(r.enrollment_code)}</div>
-              </td>
-              <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(r.service_code)} • ${escapeHtml(r.service_name)}</td>
-              <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;font-weight:700;">${r.services_count} layanan</td>
-              <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">${r.completed_sessions} selesai / ${r.noshow_sessions} NS</td>
-              <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;color:#047857;">${formatRupiah(r.fee)}</td>
-            </tr>
-          `).join('');
+      const totalActions = groups.reduce((t, g) => t + (g.legacy ? g.legacy.count : g.acts.length), 0);
+      const totalFee = groups.reduce((t, g) => t + g.fee, 0);
+      const totalNs = groups.reduce((t, g) => t + g.ns, 0);
+      const th_ = 'padding:6px 8px;border-bottom:1px solid #cbd5e1;background:#f1f5f9;color:#475569;font-size:11px;text-align:';
+      const td_ = 'padding:6px 8px;border-bottom:1px solid #e2e8f0;font-size:12px;';
+      const dLong_ = ymd => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
+        if (!m) return escapeHtml(String(ymd || '-'));
+        const dt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+        return DAY_ID_[dt.getUTCDay()] + ', ' + (+m[3]) + ' ' + MON_ID_[+m[2] - 1] + ' ' + m[1];
+      };
+      const blocksHtml = groups.length === 0
+        ? '<p style="padding:14px;text-align:center;color:#64748b;font-size:12px;border:1px solid #e2e8f0;border-radius:8px;">Tidak ada layanan/enrollment yang dikerjakan pada periode ini.</p>'
+        : groups.map(g => `
+          <div style="margin:0 0 14px;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;page-break-inside:avoid;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:8px 10px;background:#f8fafc;border-bottom:1px solid #cbd5e1;">
+              <div>
+                <div style="font-weight:700;font-size:13px;">${escapeHtml(g.patient_name)} <span style="font-weight:400;color:#64748b;">(${escapeHtml(g.rm_number)})</span></div>
+                <div style="font-size:11px;color:#64748b;margin-top:2px;">${escapeHtml(g.service_code)} • ${escapeHtml(g.service_name)} &nbsp;|&nbsp; Enrollment: ${escapeHtml(g.enrollment_code)}</div>
+              </div>
+              <div style="text-align:right;white-space:nowrap;">
+                <div style="font-weight:700;font-size:13px;color:#047857;">${formatRupiah(g.fee)}</div>
+                <div style="font-size:11px;color:#64748b;">${g.legacy ? g.legacy.count : g.acts.length} tindakan${g.ns ? ' (' + g.ns + ' no-show)' : ''}</div>
+              </div>
+            </div>
+            <table style="width:100%;border-collapse:collapse;table-layout:fixed;">
+              <thead><tr>
+                <th style="${th_}center;width:34px;">No</th><th style="${th_}left;width:34%;">Tanggal Tindakan</th><th style="${th_}left;width:58px;">Jam</th>
+                <th style="${th_}left;">Jenis Tindakan</th><th style="${th_}right;width:96px;">Fee</th>
+              </tr></thead>
+              <tbody>${g.legacy
+                ? `<tr><td colspan="5" style="${td_}color:#64748b;text-align:center;">Rincian tanggal belum tersedia pada data ini (muat ulang aplikasi lalu buka lagi). Ringkasan: ${g.legacy.count} tindakan.</td></tr>`
+                : g.acts.map((x, i) => `<tr>
+                    <td style="${td_}text-align:center;color:#64748b;">${i + 1}</td>
+                    <td style="${td_}font-weight:600;">${dLong_(x.date)}</td>
+                    <td style="${td_}color:#475569;">${escapeHtml(x.time || '-')}</td>
+                    <td style="${td_}">${escapeHtml(x.kind)}</td>
+                    <td style="${td_}text-align:right;font-weight:600;">${formatRupiah(x.fee)}</td>
+                  </tr>`).join('')}</tbody>
+            </table>
+          </div>`).join('');
 
       const printHtml = `
         <!doctype html>
@@ -3343,31 +3379,24 @@
         <head>
           <meta charset="utf-8" />
           <title>Rincian Fee Terapis — ${escapeHtml(tr.full_name)}</title>
-          <style>
-            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 24px; }
-            @media print { .no-print { display: none; } body { margin: 12px; } }
-          </style>
         </head>
-        <body>
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
-            <div>
-              <h1 style="margin:0;font-size:18px;">Rincian Fee Terapis — ${escapeHtml(tr.full_name)}</h1>
-              <p style="margin:4px 0 0;font-size:12px;color:#475569;">Periode: <strong>${escapeHtml(periodTitle)}</strong> • Jumlah Layanan Dikerjakan: <strong>${totalServices} layanan</strong> • Total Fee: <strong>${formatRupiah(totalFee)}</strong></p>
-            </div>
-            <button class="no-print" onclick="window.print()" style="padding:8px 14px;background:#0f172a;color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">Cetak / Simpan PDF</button>
+        <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#0f172a;margin:16px;">
+          <div style="border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px;">
+            <h1 style="margin:0;font-size:18px;">Rincian Fee Terapis</h1>
+            <div style="font-size:12px;color:#475569;margin-top:3px;">RTC CARE — Home Therapy Cendrawasih</div>
           </div>
-          <table style="width:100%;border-collapse:collapse;font-size:12px;">
-            <thead>
-              <tr style="background:#f8fafc;color:#475569;text-align:left;">
-                <th style="padding:8px;border-bottom:1px solid #cbd5e1;">Pasien & Enrollment</th>
-                <th style="padding:8px;border-bottom:1px solid #cbd5e1;">Layanan</th>
-                <th style="padding:8px;border-bottom:1px solid #cbd5e1;text-align:center;">Layanan Dikerjakan</th>
-                <th style="padding:8px;border-bottom:1px solid #cbd5e1;text-align:center;">Sesi</th>
-                <th style="padding:8px;border-bottom:1px solid #cbd5e1;text-align:right;">Fee</th>
-              </tr>
-            </thead>
-            <tbody>${tableRowsHtml}</tbody>
+          <table style="width:100%;border-collapse:collapse;margin-bottom:12px;font-size:12px;">
+            <tr><td style="padding:2px 0;color:#64748b;width:90px;">Terapis</td><td style="padding:2px 0;font-weight:700;">${escapeHtml(tr.full_name)}</td></tr>
+            <tr><td style="padding:2px 0;color:#64748b;">Periode</td><td style="padding:2px 0;font-weight:700;">${escapeHtml(periodTitle)}</td></tr>
+            <tr><td style="padding:2px 0;color:#64748b;">Dicetak</td><td style="padding:2px 0;">${escapeHtml(fmtWibLong_(new Date().toISOString()))}</td></tr>
           </table>
+          <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
+            <div style="flex:1;min-width:110px;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;"><div style="font-size:11px;color:#64748b;">Pasien / Enrollment</div><div style="font-size:15px;font-weight:700;">${groups.length}</div></div>
+            <div style="flex:1;min-width:110px;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;"><div style="font-size:11px;color:#64748b;">Tindakan Dikerjakan</div><div style="font-size:15px;font-weight:700;">${totalActions}${totalNs ? ' <span style="font-size:11px;font-weight:400;color:#64748b;">(' + totalNs + ' no-show)</span>' : ''}</div></div>
+            <div style="flex:1;min-width:110px;border:1px solid #a7f3d0;background:#ecfdf5;border-radius:8px;padding:8px 10px;"><div style="font-size:11px;color:#047857;">Total Fee</div><div style="font-size:15px;font-weight:700;color:#047857;">${formatRupiah(totalFee)}</div></div>
+          </div>
+          ${blocksHtml}
+          <div style="display:flex;justify-content:space-between;font-weight:700;font-size:14px;border-top:2px solid #0f172a;padding-top:8px;margin-top:6px;"><span>TOTAL FEE</span><span>${formatRupiah(totalFee)}</span></div>
         </body>
         </html>
       `;
@@ -4430,40 +4459,64 @@
       }
     ];
 
+    const CLINICAL_EXPORT_KEYS_ = ['legacy_summary', 'initial_assessment', 'session_notes', 'therapy_plans_evaluations'];
+
     function openClinicalPdfExportModal(enrollmentId, patientName, rmNumber, serviceCode, serviceName) {
       if (!STATE.user || STATE.user.activeRole !== 'owner') {
         showToast('Ekspor PDF rekam klinis hanya tersedia untuk peran Owner.', 'error');
         return;
       }
       const svcText = [serviceCode, serviceName].filter(Boolean).join(' — ') || '-';
+      const parts = CLINICAL_PDF_EXPORT_MODULES.filter(m => m.key !== 'all');
       openModal(`Ekspor PDF Rekam Klinis — ${patientName}`, `
-        <form onsubmit="handleClinicalPdfExportSubmit(event, '${enrollmentId}', ${jsq(patientName)}, ${jsq(rmNumber || '')}, ${jsq(serviceCode || '')}, ${jsq(serviceName || '')})" class="space-y-3.5">
+        <form id="clin-exp-form" onsubmit="handleClinicalPdfExportSubmit(event, '${enrollmentId}', ${jsq(patientName)}, ${jsq(rmNumber || '')}, ${jsq(serviceCode || '')}, ${jsq(serviceName || '')})" class="space-y-3.5">
           <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-0.5">
             <div>Pasien: <strong>${escapeHtml(patientName)}</strong> ${rmNumber ? `<span class="font-mono text-slate-500">(${escapeHtml(rmNumber)})</span>` : ''}</div>
             <div>Enrollment Layanan: <strong>${escapeHtml(svcText)}</strong> • <span class="font-mono text-[11px]">${escapeHtml(enrollmentId)}</span></div>
           </div>
 
           <div class="space-y-2">
-            <div class="text-xs font-bold text-slate-800">Pilih Cakupan Data untuk Diekspor ke PDF:</div>
-            ${CLINICAL_PDF_EXPORT_MODULES.map((m, idx) => `
-              <label class="flex items-start gap-2.5 p-2.5 rounded-xl border border-slate-200 hover:border-sky-300 hover:bg-sky-50/40 cursor-pointer transition">
-                <input type="radio" name="pdf-export-scope" value="${escapeHtml(m.key)}" ${idx === 0 ? 'checked' : ''} class="mt-0.5" />
-                <div class="text-xs">
-                  <div class="font-semibold text-slate-900">${escapeHtml(m.label)}</div>
-                  <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(m.desc)}</div>
-                </div>
-              </label>
-            `).join('')}
+            <div class="text-xs font-bold text-slate-800">Pilih data yang akan diekspor ke PDF:</div>
+            <label class="rtc-exp-opt is-on" id="clin-exp-all-wrap">
+              <input type="checkbox" id="clin-exp-all" checked onchange="clinicalExportToggleAll_(this.checked)" />
+              <div class="text-xs"><div class="font-semibold text-slate-900">${escapeHtml(CLINICAL_PDF_EXPORT_MODULES[0].label)}</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(CLINICAL_PDF_EXPORT_MODULES[0].desc)}</div></div>
+            </label>
+            <div class="rtc-exp-sub">
+              ${parts.map(m => `
+                <label class="rtc-exp-opt is-on">
+                  <input type="checkbox" class="clin-exp-item" value="${escapeHtml(m.key)}" checked onchange="clinicalExportSync_()" />
+                  <div class="text-xs"><div class="font-semibold text-slate-900">${escapeHtml(m.label)}</div>
+                    <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(m.desc)}</div></div>
+                </label>`).join('')}
+            </div>
+            <p id="clin-exp-warn" class="hidden text-[11px] font-semibold text-rose-600">Pilih minimal satu data untuk diekspor.</p>
           </div>
 
           <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-            <button type="button" onclick="closeModal()" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700">Batal</button>
-            <button type="submit" id="btn-generate-clinical-pdf" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold">
+            <button type="button" onclick="closeModal()" class="px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700">Batal</button>
+            <button type="submit" id="btn-generate-clinical-pdf" class="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold">
               Pratinjau & Siapkan PDF
             </button>
           </div>
         </form>
       `, { size: 'lg' });
+    }
+
+    /** V82: "Ekspor semua" mencentang/mengosongkan semua bagian. */
+    function clinicalExportToggleAll_(on) {
+      document.querySelectorAll('.clin-exp-item').forEach(cb => { cb.checked = !!on; });
+      clinicalExportSync_();
+    }
+    /** V82: sinkron status centang induk & gaya kartu; peringatan bila tidak ada yang dipilih. */
+    function clinicalExportSync_() {
+      const items = Array.prototype.slice.call(document.querySelectorAll('.clin-exp-item'));
+      const n = items.filter(cb => cb.checked).length;
+      const all = document.getElementById('clin-exp-all');
+      if (all) { all.checked = n === items.length; }
+      items.forEach(cb => { const w = cb.closest('.rtc-exp-opt'); if (w) w.classList.toggle('is-on', cb.checked); });
+      const aw = document.getElementById('clin-exp-all-wrap'); if (aw && all) aw.classList.toggle('is-on', all.checked);
+      const warn = document.getElementById('clin-exp-warn'); if (warn) warn.classList.toggle('hidden', n > 0);
     }
 
     async function handleClinicalPdfExportSubmit(e, enrollmentId, patientName, rmNumber, serviceCode, serviceName) {
@@ -4472,8 +4525,9 @@
         showToast('Ekspor PDF rekam klinis hanya tersedia untuk peran Owner.', 'error');
         return;
       }
-      const checkedEl = document.querySelector('input[name="pdf-export-scope"]:checked');
-      const scope = checkedEl ? checkedEl.value : 'all';
+      const keys = Array.prototype.slice.call(document.querySelectorAll('.clin-exp-item:checked')).map(cb => cb.value);
+      if (keys.length === 0) { const w = document.getElementById('clin-exp-warn'); if (w) w.classList.remove('hidden'); showToast('Pilih minimal satu data untuk diekspor.', 'error'); return; }
+      const isAll = CLINICAL_EXPORT_KEYS_.every(k => keys.indexOf(k) !== -1);
       const btn = document.getElementById('btn-generate-clinical-pdf');
       if (btn) { btn.disabled = true; btn.textContent = 'Menyiapkan data...'; }
 
@@ -4487,19 +4541,18 @@
           if (btn) { btn.disabled = false; btn.textContent = 'Pratinjau & Siapkan PDF'; }
           return;
         }
-        const printHtml = buildClinicalEnrollmentPdfHtml_(res.data, scope, {
+        const printHtml = buildClinicalEnrollmentPdfHtml_(res.data, keys, {
           enrollmentId,
           patientName,
           rmNumber,
           serviceCode,
           serviceName
         });
-        const modObj = CLINICAL_PDF_EXPORT_MODULES.find(m => m.key === scope) || CLINICAL_PDF_EXPORT_MODULES[0];
         const safePt = String(patientName || 'pasien').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
         const safeSvc = String(serviceCode || 'layanan').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-        const fileBase = `rekam-klinis-${safePt}-${safeSvc}-${scope}`;
+        const fileBase = `rekam-klinis-${safePt}-${safeSvc}-${isAll ? 'semua' : keys.join('+')}`;
         closeModal();
-        openPrintSheet(`Rekam Klinis (${modObj.label}) — ${patientName}`, printHtml, fileBase);
+        openPrintSheet(`Rekam Klinis (${isAll ? 'Semua Data' : keys.length + ' bagian'}) — ${patientName}`, printHtml, fileBase);
       } catch (err) {
         showToast((err && err.message) || 'Terjadi kesalahan saat menyiapkan PDF.', 'error');
         if (btn) { btn.disabled = false; btn.textContent = 'Pratinjau & Siapkan PDF'; }
@@ -4507,11 +4560,14 @@
     }
 
     function buildClinicalEnrollmentPdfHtml_(d, scope, meta) {
-      const includeAll = scope === 'all';
-      const includeLegacy = includeAll || scope === 'legacy_summary';
-      const includeAssess = includeAll || scope === 'initial_assessment';
-      const includeSessions = includeAll || scope === 'session_notes';
-      const includeExtra = includeAll || scope === 'therapy_plans_evaluations';
+      // V82: `scope` = daftar kunci bagian yang dipilih (teks 'all' / satu kunci tetap diterima)
+      const keys_ = Array.isArray(scope) ? scope : (scope === 'all' ? CLINICAL_EXPORT_KEYS_.slice() : [scope]);
+      const includeAll = CLINICAL_EXPORT_KEYS_.every(k => keys_.indexOf(k) !== -1);
+      const includeLegacy = keys_.indexOf('legacy_summary') !== -1;
+      const includeAssess = keys_.indexOf('initial_assessment') !== -1;
+      const includeSessions = keys_.indexOf('session_notes') !== -1;
+      const includeExtra = keys_.indexOf('therapy_plans_evaluations') !== -1;
+      const scopeLabel = includeAll ? 'Semua data rekam klinis' : CLINICAL_PDF_EXPORT_MODULES.filter(m => keys_.indexOf(m.key) !== -1).map(m => m.label.replace(/ \(.*\)$/, '')).join(', ');
 
       const enroll = (d && d.enrollment) || {};
       const ptName = (meta && meta.patientName) || enroll.patient_name || '-';
@@ -4521,14 +4577,12 @@
       const enrollCode = enroll.enrollment_code || (meta && meta.enrollmentId) || '-';
       const isTw = typeof d.isTerapiWicara === 'boolean' ? d.isTerapiWicara : isTwServiceCode_(svcCode || svcName);
 
-      const modObj = CLINICAL_PDF_EXPORT_MODULES.find(m => m.key === scope) || CLINICAL_PDF_EXPORT_MODULES[0];
-
       // V71: ringkasan rekam lama (hanya bila terisi; tanpa isi berkas & tautan). Posisi: sebelum Asesmen Awal.
       let legacyBlockHtml = '';
       const legacySum = (d && d.legacyRecord && d.legacyRecord.summary) ? d.legacyRecord.summary : null;
       if (includeLegacy) {
         if (!legacySum) {
-          if (scope === 'legacy_summary') legacyBlockHtml = `<div style="padding:10px;border:1px solid #e2e8f0;border-radius:8px;color:#64748b;font-size:12px;">Belum ada ringkasan rekam lama pada enrollment ini.</div>`;
+          if (!includeAll) legacyBlockHtml = `<div style="padding:10px;border:1px solid #e2e8f0;border-radius:8px;color:#64748b;font-size:12px;">Belum ada ringkasan rekam lama pada enrollment ini.</div>`;
         } else {
           const lrow = (label, val) => String(val || '').trim() ? `<div style="margin-bottom:6px;padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;"><div style="font-weight:700;font-size:11px;color:#0f172a;">${label}</div><div class="rtc-preserve-text" style="font-size:12px;color:#334155;margin-top:2px;white-space:pre-wrap;line-height:1.5;">${formatMultilineHtml(val)}</div></div>` : '';
           const apprTxt = legacySum.approved
@@ -4607,7 +4661,7 @@
         if (sessions.length === 0) {
           sessionsBlockHtml = `<div style="padding:10px;border:1px solid #e2e8f0;border-radius:8px;color:#64748b;font-size:12px;">Belum ada data sesi terapi tercatat pada enrollment ini.</div>`;
         } else {
-          sessionsBlockHtml = sessions.map((s, idx) => {
+          sessionsBlockHtml = sessions.slice().sort((x, y) => (String(x.session_date || '') + ' ' + String(x.start_time || '')).localeCompare(String(y.session_date || '') + ' ' + String(y.start_time || ''))).map((s, idx) => {
             const cn = s.clinical_note || null;
             const nVers = cn && Array.isArray(cn.versions) ? cn.versions : [];
             const latestNv = nVers.length > 0 ? nVers[nVers.length - 1] : {};
@@ -4624,7 +4678,7 @@
             return `
               <div style="margin-bottom:10px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;">
                 <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:6px;">
-                  <strong>Sesi #${idx + 1}: ${escapeHtml(s.session_date || '-')} (${escapeHtml(s.start_time || '-')})</strong>
+                  <strong>Sesi #${idx + 1}: ${escapeHtml(fmtDateShort_(s.session_date))}${s.session_date && String(s.session_date).slice(0, 4) === wibTodayYmd_().slice(0, 4) ? ' ' + escapeHtml(String(s.session_date).slice(0, 4)) : ''} • ${escapeHtml(s.start_time || '-')}${s.therapist_name ? ' • Terapis: ' + escapeHtml(s.therapist_name) : ''}</strong>
                   <span style="font-size:11px;color:#475569;">Status Publikasi Wali: <strong>${escapeHtml(pubStatusLabel)}</strong></span>
                 </div>
                 <div style="margin-bottom:5px;font-size:12px;">
@@ -4683,6 +4737,18 @@
         `;
       }
 
+      // V82: terapis yang ditugaskan pada enrollment ini
+      const asg = Array.isArray(enroll.assigned_therapists) ? enroll.assigned_therapists : [];
+      const asgActive = asg.filter(x => x.is_active);
+      const asgPast = asg.filter(x => !x.is_active);
+      const asgHtml = asg.length === 0
+        ? '<span style="color:#64748b;">Belum ada terapis yang ditugaskan</span>'
+        : asgActive.map(x => `<strong>${escapeHtml(x.name)}</strong> <span style="color:#64748b;">(Terapis Utama${x.start_date ? ' sejak ' + escapeHtml(x.start_date) : ''})</span>`).join('<br>')
+          + (asgPast.length ? `<div style="font-size:11px;color:#64748b;margin-top:2px;">Riwayat penugasan: ${asgPast.map(x => escapeHtml(x.name) + (x.start_date || x.end_date ? ' (' + escapeHtml(x.start_date || '?') + ' s.d. ' + escapeHtml(x.end_date || '?') + ')' : '')).join('; ')}</div>` : '');
+      const infoRow_ = (k, v) => `<tr><td style="padding:3px 0;color:#64748b;width:120px;vertical-align:top;font-size:12px;">${k}</td><td style="padding:3px 0;font-size:12px;">${v}</td></tr>`;
+      let secNo_ = 0;
+      const secHead_ = t => `<h2 style="font-size:14px;margin:0 0 8px;padding:6px 10px;background:#f1f5f9;border-left:4px solid #0f172a;color:#0f172a;">${++secNo_}. ${t}</h2>`;
+
       return `<!doctype html>
       <html>
       <head>
@@ -4691,39 +4757,43 @@
       </head>
       <body style="font-family:Arial,sans-serif;color:#0f172a;margin:16px;">
         <div style="border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:14px;">
-          <h1 style="margin:0;font-size:18px;">Laporan Rekam Klinis Pasien — ${escapeHtml(ptName)}</h1>
-          <p style="margin:4px 0 0;font-size:12px;color:#475569;">
-            No. RM: <strong>${escapeHtml(rmNo)}</strong> • Layanan: <strong>${escapeHtml(svcCode)}</strong>${svcName ? ` (${escapeHtml(svcName)})` : ''} • Enrollment: <strong>${escapeHtml(enrollCode)}</strong>
-          </p>
-          <p style="margin:3px 0 0;font-size:11px;color:#64748b;">
-            Cakupan Ekspor: <strong>${escapeHtml(modObj.label)}</strong> • Dicetak oleh: <strong>Owner</strong> • Tanggal: <strong>${escapeHtml(wibTodayYmd_())}</strong>
-          </p>
+          <h1 style="margin:0 0 2px;font-size:18px;">Laporan Rekam Klinis Pasien</h1>
+          <div style="font-size:12px;color:#475569;margin-bottom:8px;">RTC CARE — Home Therapy Cendrawasih</div>
+          <table style="width:100%;border-collapse:collapse;">
+            ${infoRow_('Nama Pasien', `<strong>${escapeHtml(ptName)}</strong>`)}
+            ${infoRow_('No. Rekam Medis', `<strong>${escapeHtml(rmNo)}</strong>`)}
+            ${infoRow_('Layanan', `<strong>${escapeHtml(svcCode)}</strong>${svcName ? ' (' + escapeHtml(svcName) + ')' : ''}`)}
+            ${infoRow_('Enrollment', `<strong>${escapeHtml(enrollCode)}</strong>`)}
+            ${infoRow_('Terapis Ditugaskan', asgHtml)}
+            ${infoRow_('Cakupan Ekspor', `<strong>${escapeHtml(scopeLabel)}</strong>`)}
+            ${infoRow_('Dicetak', `Owner • ${escapeHtml(fmtWibLong_(new Date().toISOString()))}`)}
+          </table>
         </div>
 
         ${legacyBlockHtml ? `
           <div style="margin-bottom:16px;">
-            <h2 style="font-size:14px;margin:0 0 8px;color:#0f172a;">Ringkasan Rekam Lama (Pasien Pindahan Hard Copy)</h2>
+            ${secHead_('Ringkasan Rekam Lama (Pasien Pindahan Hard Copy)')}
             ${legacyBlockHtml}
           </div>
         ` : ''}
 
         ${includeAssess ? `
           <div style="margin-bottom:16px;">
-            <h2 style="font-size:14px;margin:0 0 8px;color:#0f172a;">1. Asesmen Awal</h2>
+            ${secHead_('Asesmen Awal')}
             ${assessBlockHtml}
           </div>
         ` : ''}
 
         ${includeSessions ? `
           <div style="margin-bottom:16px;">
-            <h2 style="font-size:14px;margin:0 0 8px;color:#0f172a;">2. Catatan Sesi Terapi</h2>
+            ${secHead_('Catatan Sesi Terapi')}
             ${sessionsBlockHtml}
           </div>
         ` : ''}
 
         ${includeExtra ? `
           <div style="margin-bottom:16px;">
-            <h2 style="font-size:14px;margin:0 0 8px;color:#0f172a;">3. Rencana Terapi & Modul Tambahan</h2>
+            ${secHead_('Rencana Terapi & Evaluasi Berkala')}
             ${extraBlockHtml}
           </div>
         ` : ''}
@@ -5029,18 +5099,28 @@
     }
     function toggleMoreRows(btn) {
       const box = btn.parentNode;
-      const hidden = box.querySelectorAll('.rtc-more');
+      const hidden = box.querySelectorAll(':scope > .rtc-xrow');
       const showing = btn.getAttribute('data-open') === '1';
       hidden.forEach(n => n.classList.toggle('hidden', showing));
       btn.setAttribute('data-open', showing ? '0' : '1');
+      btn.setAttribute('aria-expanded', showing ? 'false' : 'true');
       btn.textContent = showing ? btn.getAttribute('data-label') : 'Tampilkan lebih sedikit';
     }
-    /** Menampilkan maks. `limit` baris; sisanya disembunyikan di balik tombol "Lihat semua". */
+    /** V82: tambah kelas `rtc-xrow hidden` pada tag PEMBUKA elemen akar baris (tidak menyentuh elemen anak). */
+    function markRowHidden_(h) {
+      const m = /^(\s*<[a-zA-Z][^\s>]*)([^>]*)>/.exec(h);
+      if (!m) return h;
+      let attrs = m[2];
+      if (/\sclass="/.test(attrs)) attrs = attrs.replace(/(\sclass=")/, '$1rtc-xrow hidden ');
+      else attrs += ' class="rtc-xrow hidden"';
+      return m[1] + attrs + '>' + h.slice(m[0].length);
+    }
+    /** Menampilkan maks. `limit` baris; sisanya disembunyikan di balik tombol "Lihat semua". Baris tambahan memakai tata letak yang sama (V82). */
     function cappedRowsHtml_(rowsHtml, limit) {
       if (rowsHtml.length <= limit) return rowsHtml.join('');
       const label = 'Lihat semua (' + rowsHtml.length + ')';
-      return rowsHtml.map((h, i) => i < limit ? h : h.replace(/^(\s*<[a-z]+ )/, '$1data-more="1" ').replace('class="', 'class="rtc-more hidden ')).join('')
-        + `<button type="button" class="rtc-morebtn" data-label="${label}" data-open="0" onclick="toggleMoreRows(this)">${label}</button>`;
+      return rowsHtml.map((h, i) => i < limit ? h : markRowHidden_(h)).join('')
+        + `<button type="button" class="rtc-morebtn" data-label="${label}" data-open="0" aria-expanded="false" onclick="toggleMoreRows(this)">${label}</button>`;
     }
 
     function apptRowHtml_(a, role, showPatient, i) {
@@ -8758,7 +8838,7 @@ const RTC_STANDARD_POSITIONS = [
       const d = od.d || {};
       const accents = ['#0284c7', '#0d9488', '#d97706', '#e11d48'];
       const icons = ['users', 'calendar-check', 'clipboard-check', 'receipt'];
-      const kpis = (d.metrics || []).map((m, i) => kpiCardHtml_(m.label, String(m.value), escapeHtml(m.sub || ''), accents[i % 4], icons[i % 4], '', '', m.target, m.meta)).join('');
+      const kpis = (d.metrics || []).map((m, i) => kpiCardHtml_(m.label, String(m.value), escapeHtml(m.sub || ''), accents[i % 4], icons[i % 4], '', '', dashTargetFor_('owner', i, m), m.meta)).join('');
       const today = Array.isArray(d.todayAppointments) ? d.todayAppointments : [];
       const todayHtml = today.length === 0 ? '' : `
         <div class="saas-card mt-3 overflow-hidden">
@@ -8768,7 +8848,7 @@ const RTC_STANDARD_POSITIONS = [
           </div>
           <div class="divide-y divide-slate-100">
             ${cappedRowsHtml_(today.map(a => `
-              <div class="px-3 py-2 flex items-center justify-between gap-2">
+              <div class="px-3 py-2 flex items-center justify-between gap-2 rtc-prow-go"${dashRowGo_('schedule')} aria-label="Buka jadwal ${escapeHtml(a.patient_name)}">
                 <div class="min-w-0">
                   <div class="text-xs font-semibold text-slate-900 truncate">${escapeHtml(a.start_time)}–${escapeHtml(a.end_time)} • ${escapeHtml(a.patient_name)}</div>
                   <div class="text-[11px] text-slate-500 truncate">${escapeHtml(a.service_code)} • ${escapeHtml(a.scheduled_therapist_name)}</div>
@@ -8846,13 +8926,13 @@ const RTC_STANDARD_POSITIONS = [
         </div>`;
       const cards = `
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-          ${kpiCardHtml_('Pendapatan Net RTC', formatRupiah(cur.net), `<span class="inline-flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-white text-[10px] font-bold ${st[0]}">${st[1]}</span> Margin ${fmtPct_(cur.margin_pct)} • ${deltaChip_(cur.net, prevNet, true, prevLbl) || 'Bruto − (Fee Terapis + Fee Admin + Pengeluaran)'}</span>`, '#059669', 'trending-up', 'col-span-2', netCls)}
-          ${kpiCardHtml_('Pendapatan Bruto', formatRupiah(cur.gross), (k.prev ? deltaChip_(cur.gross, k.prev.gross, true, prevLbl) : '') || 'Dari pembayaran layanan', '#0284c7', 'banknote')}
-          ${kpiCardHtml_('Fee Terapis', formatRupiah(cur.therapist_fee), fmtPct_(pct_(cur.therapist_fee, cur.gross)) + ' dari bruto', '#7c3aed', 'users')}
-          ${kpiCardHtml_('Fee Admin', formatRupiah(cur.admin_fee), escapeHtml(adminSub), '#d97706', 'user-check')}
-          ${kpiCardHtml_('Pengeluaran RTC', formatRupiah(cur.expenses), fmtPct_(pct_(cur.expenses, cur.gross)) + ' dari bruto', '#e11d48', 'receipt')}
-          ${kpiCardHtml_(isAll ? 'Layanan Periode Ini' : 'Layanan Bulan Ini', String(cur.sessions), `TW ${svc.TW || 0} • SI ${svc.SI || 0} • OT ${svc.OT || 0}`, '#0d9488', 'calendar-check')}
-          ${kpiCardHtml_(isAll ? 'Pasien Periode Ini' : 'Pasien Bulan Ini', String(cur.patients), 'Pasien yang menjalani layanan', '#0891b2', 'user-round')}
+          ${kpiCardHtml_('Pendapatan Net RTC', formatRupiah(cur.net), `<span class="inline-flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-white text-[10px] font-bold ${st[0]}">${st[1]}</span> Margin ${fmtPct_(cur.margin_pct)} • ${deltaChip_(cur.net, prevNet, true, prevLbl) || 'Bruto − (Fee Terapis + Fee Admin + Pengeluaran)'}</span>`, '#059669', 'trending-up', 'col-span-2', netCls, 'fees')}
+          ${kpiCardHtml_('Pendapatan Bruto', formatRupiah(cur.gross), (k.prev ? deltaChip_(cur.gross, k.prev.gross, true, prevLbl) : '') || 'Dari pembayaran layanan', '#0284c7', 'banknote', '', '', 'billing')}
+          ${kpiCardHtml_('Fee Terapis', formatRupiah(cur.therapist_fee), fmtPct_(pct_(cur.therapist_fee, cur.gross)) + ' dari bruto', '#7c3aed', 'users', '', '', 'fees')}
+          ${kpiCardHtml_('Fee Admin', formatRupiah(cur.admin_fee), escapeHtml(adminSub), '#d97706', 'user-check', '', '', 'fees')}
+          ${kpiCardHtml_('Pengeluaran RTC', formatRupiah(cur.expenses), fmtPct_(pct_(cur.expenses, cur.gross)) + ' dari bruto', '#e11d48', 'receipt', '', '', 'fees')}
+          ${kpiCardHtml_(isAll ? 'Layanan Periode Ini' : 'Layanan Bulan Ini', String(cur.sessions), `TW ${svc.TW || 0} • SI ${svc.SI || 0} • OT ${svc.OT || 0}`, '#0d9488', 'calendar-check', '', '', 'schedule')}
+          ${kpiCardHtml_(isAll ? 'Pasien Periode Ini' : 'Pasien Bulan Ini', String(cur.patients), 'Pasien yang menjalani layanan', '#0891b2', 'user-round', '', '', 'patients')}
         </div>`;
       if (!hasData) {
         return header + cards + `<div class="saas-card p-4 mt-3 text-center text-xs text-slate-500">Belum ada transaksi, layanan, atau pengeluaran pada periode ini.</div>`;
