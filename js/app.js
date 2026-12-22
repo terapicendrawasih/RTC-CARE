@@ -7485,7 +7485,15 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
       const svcRates = Array.isArray(STATE.latestServiceRates) ? STATE.latestServiceRates : [];
       const found = svcRates.find(sr => String(sr.service_code || '').toUpperCase() === svcCode);
       if (feeInput) feeInput.value = found ? found.fee_per_session : 0;
-      if (nsInput) nsInput.value = found ? found.no_show_fee : 0;
+      if (nsInput) {
+        nsInput.value = found ? found.no_show_fee : 0;
+        delete nsInput.dataset.touched;
+        // V83: layanan baru -> fee no-show mengikuti fee sesi sampai diubah sendiri
+        if (!found || !found.is_configured) {
+          nsInput.oninput = function () { nsInput.dataset.touched = '1'; };
+          if (feeInput) feeInput.oninput = function () { if (!nsInput.dataset.touched) nsInput.value = feeInput.value; };
+        }
+      }
     }
 
     async function handleSetFeeRateSubmit(e) {
@@ -8284,7 +8292,70 @@ const RTC_STANDARD_POSITIONS = [
             <button onclick="openAdminCompModal('')" class="rtc-touch-btn px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg">+ Gaji Admin</button>
           </div>
         </div>
-        <div class="divide-y divide-slate-100 border-t border-slate-100">${svcRows}${adminRows}</div>`;
+        <div class="divide-y divide-slate-100 border-t border-slate-100">${svcRows}${adminRows}</div>
+        ${noShowSectionHtml_(rates)}`;
+    }
+
+    /** V83: bagian Fee No-Show per layanan (TW/SI/OT) — terpisah dari fee sesi, diubah tanpa menyentuh fee sesi. */
+    function noShowSectionHtml_(rates) {
+      const rows = ['TW', 'SI', 'OT'].map(code => {
+        const sr = (rates || []).find(x => String(x.service_code || '').toUpperCase() === code) || { service_code: code, service_name: code, is_configured: false, fee_per_session: 0, no_show_fee: 0 };
+        const same = sr.is_configured && Number(sr.no_show_fee) === Number(sr.fee_per_session);
+        return `<div class="py-2 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold">${escapeHtml(code)}</span>
+              <span class="text-xs font-semibold text-slate-900">${escapeHtml(sr.service_name || code)}</span>
+              ${sr.is_configured ? '' : '<span class="px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[10px] font-semibold">Belum diatur</span>'}
+            </div>
+            <div class="text-[11px] text-slate-500 mt-0.5">Fee No-Show <strong class="text-amber-700">${formatRupiah(sr.no_show_fee)}</strong>${same ? ' <span class="text-slate-400">(sama dengan fee sesi)</span>' : ''} • Fee sesi ${formatRupiah(sr.fee_per_session)}</div>
+          </div>
+          <button onclick="openNoShowFeeModal('${code}')" class="rtc-touch-btn px-2.5 py-1 border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-semibold rounded-lg shrink-0">${sr.is_configured ? 'Edit' : 'Atur'}</button>
+        </div>`;
+      }).join('');
+      return `<div class="mt-4 pt-3 border-t border-slate-200">
+        <h3 class="text-sm font-bold text-slate-900">Fee No-Show Terapis per Layanan <span class="text-slate-400 font-semibold">• ${escapeHtml(String(STATE.tariffYear || ''))}</span></h3>
+        <p class="text-[11px] text-slate-500 mb-1">Fee yang diterima terapis saat pasien no-show. Terpisah dari fee tindakan. Terapis dengan tarif khusus memakai tarif miliknya. Pasien tetap terpotong 1 sesi sesuai harga per sesi paketnya.</p>
+        <div class="divide-y divide-slate-100 border-t border-slate-100">${rows}</div>
+      </div>`;
+    }
+
+    function openNoShowFeeModal(code) {
+      code = String(code || 'TW').toUpperCase();
+      const rates = Array.isArray(STATE.latestServiceRates) ? STATE.latestServiceRates : [];
+      const sr = rates.find(x => String(x.service_code || '').toUpperCase() === code) || { is_configured: false, fee_per_session: 0, no_show_fee: 0, service_name: code };
+      openModal('Fee No-Show — ' + escapeHtml(code), `
+        <form onsubmit="handleNoShowFeeSubmit(event, '${code}', ${sr.is_configured ? 'true' : 'false'})" class="space-y-3">
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">${escapeHtml(sr.service_name || code)}${sr.is_configured ? ' • Fee sesi ' + formatRupiah(sr.fee_per_session) + ' (tidak berubah)' : ' • Fee sesi layanan ini belum diatur'}</div>
+          ${sr.is_configured ? '' : `<div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Fee Sesi Selesai (Rp) *</label>
+            <input type="number" id="ns-fee" required min="0" value="0" inputmode="numeric" oninput="var n=document.getElementById('ns-val'); if (n && !n.dataset.touched) n.value = this.value;" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
+          </div>`}
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Fee No-Show untuk Terapis (Rp) *</label>
+            <input type="number" id="ns-val" required min="0" inputmode="numeric" value="${sr.is_configured ? Number(sr.no_show_fee || 0) : 0}" oninput="this.dataset.touched='1'" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
+          </div>
+          ${tariffYearNote_()}
+          <button type="submit" id="btn-save-noshow" class="rtc-touch-btn w-full py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-xl">Simpan Fee No-Show</button>
+        </form>`);
+    }
+
+    async function handleNoShowFeeSubmit(e, code, configured) {
+      e.preventDefault();
+      if (!(await confirmPastYear_())) return;
+      const btn = document.getElementById('btn-save-noshow');
+      if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+      const payload = { token: STATE.token, year: STATE.tariffYear || '', service_code: code, no_show_fee: document.getElementById('ns-val').value };
+      if (!configured) payload.fee_per_session = (document.getElementById('ns-fee') || {}).value;
+      const res = await callServer('setServiceNoShowFee', payload);
+      if (res && res.success) {
+        closeModal();
+        showToast(res.message, 'success');
+        await renderActiveTabContent();
+      } else {
+        if (btn) { btn.disabled = false; btn.textContent = 'Simpan Fee No-Show'; }
+        showToast((res && res.message) || 'Gagal menyimpan fee no-show.', 'error');
+      }
     }
 
     async function openAdminCompModal(preselectedEmpId) {
@@ -8927,7 +8998,7 @@ const RTC_STANDARD_POSITIONS = [
       const cards = `
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
           ${kpiCardHtml_('Pendapatan Net RTC', formatRupiah(cur.net), `<span class="inline-flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-white text-[10px] font-bold ${st[0]}">${st[1]}</span> Margin ${fmtPct_(cur.margin_pct)} • ${deltaChip_(cur.net, prevNet, true, prevLbl) || 'Bruto − (Fee Terapis + Fee Admin + Pengeluaran)'}</span>`, '#059669', 'trending-up', 'col-span-2', netCls, 'fees')}
-          ${kpiCardHtml_('Pendapatan Bruto', formatRupiah(cur.gross), (k.prev ? deltaChip_(cur.gross, k.prev.gross, true, prevLbl) : '') || 'Dari pembayaran layanan', '#0284c7', 'banknote', '', '', 'billing')}
+          ${kpiCardHtml_('Pendapatan Bruto', formatRupiah(cur.gross), (Number(cur.income_by_type.OPENING || 0) > 0 ? escapeHtml('Kas ' + fmtCompact_(cur.gross - cur.income_by_type.OPENING) + ' + Saldo awal migrasi ' + fmtCompact_(cur.income_by_type.OPENING)) : '') || (k.prev ? deltaChip_(cur.gross, k.prev.gross, true, prevLbl) : '') || 'Dari pembayaran layanan', '#0284c7', 'banknote', '', '', 'billing')}
           ${kpiCardHtml_('Fee Terapis', formatRupiah(cur.therapist_fee), fmtPct_(pct_(cur.therapist_fee, cur.gross)) + ' dari bruto', '#7c3aed', 'users', '', '', 'fees')}
           ${kpiCardHtml_('Fee Admin', formatRupiah(cur.admin_fee), escapeHtml(adminSub), '#d97706', 'user-check', '', '', 'fees')}
           ${kpiCardHtml_('Pengeluaran RTC', formatRupiah(cur.expenses), fmtPct_(pct_(cur.expenses, cur.gross)) + ' dari bruto', '#e11d48', 'receipt', '', '', 'fees')}
@@ -8946,7 +9017,7 @@ const RTC_STANDARD_POSITIONS = [
           <div class="h-1.5 rounded-full bg-slate-100 mt-1"><div class="h-1.5 rounded-full" style="width:${Math.max(2, Math.min(100, pctv))}%;background:${color};"></div></div>
           ${sub ? `<div class="text-[10px] text-slate-400 mt-0.5">${escapeHtml(sub)}</div>` : ''}
         </div>`;
-      const incomeTypes = [['Paket terapi', cur.income_by_type.PACKAGE], ['Pendaftaran', cur.income_by_type.REGISTRATION], ['Asesmen awal', cur.income_by_type.ASSESSMENT]].filter(x => x[1] > 0);
+      const incomeTypes = [['Paket terapi', cur.income_by_type.PACKAGE], ['Pendaftaran', cur.income_by_type.REGISTRATION], ['Asesmen awal', cur.income_by_type.ASSESSMENT], ['Saldo awal migrasi', cur.income_by_type.OPENING]].filter(x => x[1] > 0);
       return header + cards + foldOpen_('cash-charts', 'trending-up', 'Grafik & Rincian Arus Kas', 'Tren, komposisi, pengeluaran & fee terbesar') + `
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 p-3">
           <div class="saas-card p-3">
@@ -9101,10 +9172,10 @@ const RTC_STANDARD_POSITIONS = [
     }
 
     function bookTotals_(months) {
-      const t = { gross: 0, therapist_fee: 0, admin_fee: 0, expenses: 0, total_cost: 0, net: 0, sessions: 0, income: { PACKAGE: 0, REGISTRATION: 0, ASSESSMENT: 0 }, admin_base: 0, admin_attendance: 0, admin_ot: 0 };
+      const t = { gross: 0, therapist_fee: 0, admin_fee: 0, expenses: 0, total_cost: 0, net: 0, sessions: 0, income: { PACKAGE: 0, REGISTRATION: 0, ASSESSMENT: 0, OPENING: 0 }, admin_base: 0, admin_attendance: 0, admin_ot: 0 };
       months.forEach(m => {
         ['gross', 'therapist_fee', 'admin_fee', 'expenses', 'total_cost', 'net', 'sessions', 'admin_base', 'admin_attendance', 'admin_ot'].forEach(k => { t[k] += Number(m[k] || 0); });
-        ['PACKAGE', 'REGISTRATION', 'ASSESSMENT'].forEach(k => { t.income[k] += Number(m.income_by_type[k] || 0); });
+        ['PACKAGE', 'REGISTRATION', 'ASSESSMENT', 'OPENING'].forEach(k => { t.income[k] += Number(m.income_by_type[k] || 0); });
       });
       return t;
     }
@@ -9156,9 +9227,9 @@ const RTC_STANDARD_POSITIONS = [
         ['Bulan', 'Pendapatan Bruto', 'Fee Terapis', 'Fee Admin', 'Pengeluaran RTC', 'Total Biaya', 'Pendapatan Net RTC', 'Margin Net (%)', 'Layanan', 'TW', 'SI', 'OT', 'Pasien']]
         .concat(months.map(m => [m.label, m.gross, m.therapist_fee, m.admin_fee, m.expenses, m.total_cost, m.net, m.margin_pct, m.sessions, (m.sessions_by_code || {}).TW || 0, (m.sessions_by_code || {}).SI || 0, (m.sessions_by_code || {}).OT || 0, m.patients]))
         .concat([['TOTAL', t.gross, t.therapist_fee, t.admin_fee, t.expenses, t.total_cost, t.net, t.gross > 0 ? Math.round((t.net / t.gross) * 1000) / 10 : 0, t.sessions, '', '', '', '']]);
-      const income = [['Pendapatan Bruto per Sumber'], ['Periode', periode], [], ['Bulan', 'Paket Terapi', 'Pendaftaran', 'Asesmen Awal', 'Total']]
-        .concat(months.map(m => [m.label, m.income_by_type.PACKAGE, m.income_by_type.REGISTRATION, m.income_by_type.ASSESSMENT, m.gross]))
-        .concat([['TOTAL', t.income.PACKAGE, t.income.REGISTRATION, t.income.ASSESSMENT, t.gross]]);
+      const income = [['Pendapatan Bruto per Sumber'], ['Periode', periode], [], ['Bulan', 'Paket Terapi', 'Pendaftaran', 'Asesmen Awal', 'Saldo Awal Migrasi', 'Total']]
+        .concat(months.map(m => [m.label, m.income_by_type.PACKAGE, m.income_by_type.REGISTRATION, m.income_by_type.ASSESSMENT, m.income_by_type.OPENING || 0, m.gross]))
+        .concat([['TOTAL', t.income.PACKAGE, t.income.REGISTRATION, t.income.ASSESSMENT, t.income.OPENING, t.gross]]);
       const names = []; months.forEach(m => (m.therapist_items || []).forEach(x => { if (names.indexOf(x.name) === -1) names.push(x.name); }));
       const thRows = names.map(n => {
         let sum = 0; const row = months.map(m => { const it = (m.therapist_items || []).find(x => x.name === n); const v = it ? it.fee : 0; sum += v; return v; });
@@ -9172,7 +9243,11 @@ const RTC_STANDARD_POSITIONS = [
       const exps = data.expense_rows || [];
       const expense = [['Rincian Pengeluaran RTC'], ['Periode', periode], [], ['Tanggal', 'Deskripsi', 'Nominal']]
         .concat(exps.map(x => [x.date, x.description, x.amount])).concat([['TOTAL', '', exps.reduce((a, x) => a + x.amount, 0)]]);
-      return { Ringkasan: summary, Pendapatan: income, 'Fee Terapis': therapist, 'Fee Admin': admin, Pengeluaran: expense };
+      const ops = data.opening_rows || [];
+      const opening = [['Saldo Awal Migrasi per Enrollment (nilai sisa sesi paket pasien lama)'], ['Periode', periode], [], ['Tanggal', 'Pasien', 'No. RM', 'Layanan', 'Enrollment', 'Paket', 'Jumlah Sesi', 'Terpakai Awal', 'Sisa Saat Dicatat', 'Nilai (Bruto)']]
+        .concat(ops.map(o => [o.date, o.patient_name, o.rm_number, o.service_code, o.enrollment_code, o.package_name, o.session_count, o.carryover_used, o.remaining_at_opening, o.value]))
+        .concat([['TOTAL', '', '', '', '', '', '', '', ops.reduce((a, o) => a + o.remaining_at_opening, 0), ops.reduce((a, o) => a + o.value, 0)]]);
+      return { Ringkasan: summary, Pendapatan: income, 'Saldo Awal Migrasi': opening, 'Fee Terapis': therapist, 'Fee Admin': admin, Pengeluaran: expense };
     }
 
     async function downloadBookkeepingExcel() {
@@ -9218,12 +9293,14 @@ const RTC_STANDARD_POSITIONS = [
           <tr style="background:#f1f5f9;font-weight:700;"><td style="${td}text-align:left;">TOTAL</td><td style="${td}">${formatRupiah(t.gross)}</td><td style="${td}">${formatRupiah(t.therapist_fee)}</td><td style="${td}">${formatRupiah(t.admin_fee)}</td><td style="${td}">${formatRupiah(t.expenses)}</td><td style="${td}">${formatRupiah(t.net)}</td><td style="${td}">${t.sessions}</td></tr></tbody>
         </table>
         <h3 style="font-size:13px;margin:16px 0 4px;">Pendapatan Bruto per Sumber</h3>
-        <p style="font-size:12px;margin:0;">Paket terapi ${formatRupiah(t.income.PACKAGE)} • Pendaftaran ${formatRupiah(t.income.REGISTRATION)} • Asesmen awal ${formatRupiah(t.income.ASSESSMENT)}</p>
+        <p style="font-size:12px;margin:0;">Paket terapi ${formatRupiah(t.income.PACKAGE)} • Pendaftaran ${formatRupiah(t.income.REGISTRATION)} • Asesmen awal ${formatRupiah(t.income.ASSESSMENT)} • Saldo awal migrasi ${formatRupiah(t.income.OPENING)}</p>
+        ${(data.opening_rows || []).length ? `<h3 style="font-size:13px;margin:16px 0 4px;">Saldo Awal Migrasi per Enrollment</h3>
+        <table style="width:100%;border-collapse:collapse;font-size:11px;"><thead><tr style="background:#f1f5f9;"><th style="${th}text-align:left;">Tanggal</th><th style="${th}text-align:left;">Pasien / Enrollment</th><th style="${th}">Sisa Sesi</th><th style="${th}">Nilai</th></tr></thead><tbody>${data.opening_rows.map(o => `<tr><td style="${td}text-align:left;">${escapeHtml(o.date)}</td><td style="${td}text-align:left;">${escapeHtml(o.patient_name)} (${escapeHtml(o.rm_number)})<br><span style="color:#64748b;">${escapeHtml(o.enrollment_code)} • ${escapeHtml(o.package_name)}</span></td><td style="${td}">${o.remaining_at_opening}/${o.session_count}</td><td style="${td}">${formatRupiah(o.value)}</td></tr>`).join('')}</tbody></table>` : ''}
         <h3 style="font-size:13px;margin:16px 0 4px;">Fee Admin</h3>
         <p style="font-size:12px;margin:0;">Gaji Pokok ${formatRupiah(t.admin_base)} • Kehadiran ${formatRupiah(t.admin_attendance)} • Over Time ${formatRupiah(t.admin_ot)} = ${formatRupiah(t.admin_fee)}</p>
         <h3 style="font-size:13px;margin:16px 0 4px;">Rincian Pengeluaran RTC</h3>
         <table style="width:100%;border-collapse:collapse;font-size:11px;"><tbody>${exps.length ? exps.map(x => `<tr><td style="${td}text-align:left;width:90px;">${escapeHtml(x.date)}</td><td style="${td}text-align:left;">${escapeHtml(x.description)}</td><td style="${td}width:120px;">${formatRupiah(x.amount)}</td></tr>`).join('') : '<tr><td style="padding:6px;color:#64748b;">Tidak ada pengeluaran pada periode ini.</td></tr>'}</tbody></table>
-        <p style="font-size:10px;color:#64748b;margin-top:14px;">Net RTC = Pendapatan Bruto − (Fee Terapis + Fee Admin + Pengeluaran RTC).</p>
+        <p style="font-size:10px;color:#64748b;margin-top:14px;">Net RTC = Pendapatan Bruto (kas masuk + saldo awal migrasi) − (Fee Terapis + Fee Admin + Pengeluaran RTC). Saldo awal migrasi = harga per sesi × sisa sesi paket pasien lama saat didaftarkan.</p>
       </body></html>`;
       openPrintSheet('Pembukuan RTC — ' + periode, html, 'pembukuan-rtc-' + (/^\d{4}$/.test(String(data.range)) ? data.range : '12-bulan'));
     }
