@@ -1,31 +1,33 @@
 /* ============================================================================
- * RTC CARE — Service Worker (V83)
+ * RTC CARE — Service Worker (V84)
  * Tujuan: syarat PWA + buka cepat + cangkang aplikasi tetap terbuka saat offline.
  * DATA KLINIS TIDAK PERNAH DISIMPAN DI SINI: permintaan ke Google Apps Script
  * (script.google.com) dan semua permintaan non-GET dilewatkan langsung ke jaringan.
  * Naikkan VERSION setiap rilis agar cache lama dibuang.
  * ============================================================================ */
-const VERSION = 'V83';
-const CACHE = 'rtc-care-' + VERSION;
+const VERSION = 'V84';
+// BUILD = token cache berkas; berbeda dari V83 agar perangkat yang sudah memasang V83 mengambil berkas V84
+const BUILD = 'V84';
+const CACHE = 'rtc-care-' + BUILD;
 const FONT_CACHE = 'rtc-care-fonts';
 const CORE = [
   './',
   './index.html',
   './manifest.json',
-  './css/style.css?v=' + VERSION,
-  './css/theme76.css?v=' + VERSION,
-  './css/pwa.css?v=' + VERSION,
-  './css/ui77.css?v=' + VERSION,
-  './css/avatar.css?v=' + VERSION,
-  './css/combobox.css?v=' + VERSION,
-  './css/ui78.css?v=' + VERSION,
-  './css/ui79.css?v=' + VERSION,
-  './js/config.js?v=' + VERSION,
-  './js/icons.js?v=' + VERSION,
-  './js/pwa.js?v=' + VERSION,
-  './js/combobox.js?v=' + VERSION,
-  './js/avatar.js?v=' + VERSION,
-  './js/app.js?v=' + VERSION,
+  './css/style.css?v=' + BUILD,
+  './css/theme76.css?v=' + BUILD,
+  './css/pwa.css?v=' + BUILD,
+  './css/ui77.css?v=' + BUILD,
+  './css/avatar.css?v=' + BUILD,
+  './css/combobox.css?v=' + BUILD,
+  './css/ui78.css?v=' + BUILD,
+  './css/ui79.css?v=' + BUILD,
+  './js/config.js?v=' + BUILD,
+  './js/icons.js?v=' + BUILD,
+  './js/pwa.js?v=' + BUILD,
+  './js/combobox.js?v=' + BUILD,
+  './js/avatar.js?v=' + BUILD,
+  './js/app.js?v=' + BUILD,
   './icons/logo-192.png',
   './icons/logo-mark-160.png',
   './icons/logo-mark-320.png',

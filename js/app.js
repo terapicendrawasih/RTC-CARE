@@ -8292,70 +8292,7 @@ const RTC_STANDARD_POSITIONS = [
             <button onclick="openAdminCompModal('')" class="rtc-touch-btn px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg">+ Gaji Admin</button>
           </div>
         </div>
-        <div class="divide-y divide-slate-100 border-t border-slate-100">${svcRows}${adminRows}</div>
-        ${noShowSectionHtml_(rates)}`;
-    }
-
-    /** V83: bagian Fee No-Show per layanan (TW/SI/OT) — terpisah dari fee sesi, diubah tanpa menyentuh fee sesi. */
-    function noShowSectionHtml_(rates) {
-      const rows = ['TW', 'SI', 'OT'].map(code => {
-        const sr = (rates || []).find(x => String(x.service_code || '').toUpperCase() === code) || { service_code: code, service_name: code, is_configured: false, fee_per_session: 0, no_show_fee: 0 };
-        const same = sr.is_configured && Number(sr.no_show_fee) === Number(sr.fee_per_session);
-        return `<div class="py-2 flex items-center justify-between gap-2">
-          <div class="min-w-0">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold">${escapeHtml(code)}</span>
-              <span class="text-xs font-semibold text-slate-900">${escapeHtml(sr.service_name || code)}</span>
-              ${sr.is_configured ? '' : '<span class="px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[10px] font-semibold">Belum diatur</span>'}
-            </div>
-            <div class="text-[11px] text-slate-500 mt-0.5">Fee No-Show <strong class="text-amber-700">${formatRupiah(sr.no_show_fee)}</strong>${same ? ' <span class="text-slate-400">(sama dengan fee sesi)</span>' : ''} • Fee sesi ${formatRupiah(sr.fee_per_session)}</div>
-          </div>
-          <button onclick="openNoShowFeeModal('${code}')" class="rtc-touch-btn px-2.5 py-1 border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-semibold rounded-lg shrink-0">${sr.is_configured ? 'Edit' : 'Atur'}</button>
-        </div>`;
-      }).join('');
-      return `<div class="mt-4 pt-3 border-t border-slate-200">
-        <h3 class="text-sm font-bold text-slate-900">Fee No-Show Terapis per Layanan <span class="text-slate-400 font-semibold">• ${escapeHtml(String(STATE.tariffYear || ''))}</span></h3>
-        <p class="text-[11px] text-slate-500 mb-1">Fee yang diterima terapis saat pasien no-show. Terpisah dari fee tindakan. Terapis dengan tarif khusus memakai tarif miliknya. Pasien tetap terpotong 1 sesi sesuai harga per sesi paketnya.</p>
-        <div class="divide-y divide-slate-100 border-t border-slate-100">${rows}</div>
-      </div>`;
-    }
-
-    function openNoShowFeeModal(code) {
-      code = String(code || 'TW').toUpperCase();
-      const rates = Array.isArray(STATE.latestServiceRates) ? STATE.latestServiceRates : [];
-      const sr = rates.find(x => String(x.service_code || '').toUpperCase() === code) || { is_configured: false, fee_per_session: 0, no_show_fee: 0, service_name: code };
-      openModal('Fee No-Show — ' + escapeHtml(code), `
-        <form onsubmit="handleNoShowFeeSubmit(event, '${code}', ${sr.is_configured ? 'true' : 'false'})" class="space-y-3">
-          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">${escapeHtml(sr.service_name || code)}${sr.is_configured ? ' • Fee sesi ' + formatRupiah(sr.fee_per_session) + ' (tidak berubah)' : ' • Fee sesi layanan ini belum diatur'}</div>
-          ${sr.is_configured ? '' : `<div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Fee Sesi Selesai (Rp) *</label>
-            <input type="number" id="ns-fee" required min="0" value="0" inputmode="numeric" oninput="var n=document.getElementById('ns-val'); if (n && !n.dataset.touched) n.value = this.value;" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
-          </div>`}
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Fee No-Show untuk Terapis (Rp) *</label>
-            <input type="number" id="ns-val" required min="0" inputmode="numeric" value="${sr.is_configured ? Number(sr.no_show_fee || 0) : 0}" oninput="this.dataset.touched='1'" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
-          </div>
-          ${tariffYearNote_()}
-          <button type="submit" id="btn-save-noshow" class="rtc-touch-btn w-full py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-xl">Simpan Fee No-Show</button>
-        </form>`);
-    }
-
-    async function handleNoShowFeeSubmit(e, code, configured) {
-      e.preventDefault();
-      if (!(await confirmPastYear_())) return;
-      const btn = document.getElementById('btn-save-noshow');
-      if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
-      const payload = { token: STATE.token, year: STATE.tariffYear || '', service_code: code, no_show_fee: document.getElementById('ns-val').value };
-      if (!configured) payload.fee_per_session = (document.getElementById('ns-fee') || {}).value;
-      const res = await callServer('setServiceNoShowFee', payload);
-      if (res && res.success) {
-        closeModal();
-        showToast(res.message, 'success');
-        await renderActiveTabContent();
-      } else {
-        if (btn) { btn.disabled = false; btn.textContent = 'Simpan Fee No-Show'; }
-        showToast((res && res.message) || 'Gagal menyimpan fee no-show.', 'error');
-      }
+        <div class="divide-y divide-slate-100 border-t border-slate-100">${svcRows}${adminRows}</div>`;
     }
 
     async function openAdminCompModal(preselectedEmpId) {
@@ -8997,8 +8934,8 @@ const RTC_STANDARD_POSITIONS = [
         </div>`;
       const cards = `
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-          ${kpiCardHtml_('Pendapatan Net RTC', formatRupiah(cur.net), `<span class="inline-flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-white text-[10px] font-bold ${st[0]}">${st[1]}</span> Margin ${fmtPct_(cur.margin_pct)} • ${deltaChip_(cur.net, prevNet, true, prevLbl) || 'Bruto − (Fee Terapis + Fee Admin + Pengeluaran)'}</span>`, '#059669', 'trending-up', 'col-span-2', netCls, 'fees')}
-          ${kpiCardHtml_('Pendapatan Bruto', formatRupiah(cur.gross), (Number(cur.income_by_type.OPENING || 0) > 0 ? escapeHtml('Kas ' + fmtCompact_(cur.gross - cur.income_by_type.OPENING) + ' + Saldo awal migrasi ' + fmtCompact_(cur.income_by_type.OPENING)) : '') || (k.prev ? deltaChip_(cur.gross, k.prev.gross, true, prevLbl) : '') || 'Dari pembayaran layanan', '#0284c7', 'banknote', '', '', 'billing')}
+          ${kpiCardHtml_('Pendapatan Net RTC', formatRupiah(cur.net), `<span class="inline-flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-white text-[10px] font-bold ${st[0]}">${st[1]}</span> Margin ${fmtPct_(cur.margin_pct)} • ${deltaChip_(cur.net, prevNet, true, prevLbl) || 'Σ(bruto sesi − fee terapis) − (gaji admin + pengeluaran)'}</span>`, '#059669', 'trending-up', 'col-span-2', netCls, 'fees')}
+          ${kpiCardHtml_('Pendapatan Bruto', formatRupiah(cur.gross), (k.prev ? deltaChip_(cur.gross, k.prev.gross, true, prevLbl) + ' ' : '') + escapeHtml('Per sesi terlaksana • Kas masuk ' + fmtCompact_(cur.cash_in || 0)), '#0284c7', 'banknote', '', '', 'billing')}
           ${kpiCardHtml_('Fee Terapis', formatRupiah(cur.therapist_fee), fmtPct_(pct_(cur.therapist_fee, cur.gross)) + ' dari bruto', '#7c3aed', 'users', '', '', 'fees')}
           ${kpiCardHtml_('Fee Admin', formatRupiah(cur.admin_fee), escapeHtml(adminSub), '#d97706', 'user-check', '', '', 'fees')}
           ${kpiCardHtml_('Pengeluaran RTC', formatRupiah(cur.expenses), fmtPct_(pct_(cur.expenses, cur.gross)) + ' dari bruto', '#e11d48', 'receipt', '', '', 'fees')}
@@ -9017,7 +8954,7 @@ const RTC_STANDARD_POSITIONS = [
           <div class="h-1.5 rounded-full bg-slate-100 mt-1"><div class="h-1.5 rounded-full" style="width:${Math.max(2, Math.min(100, pctv))}%;background:${color};"></div></div>
           ${sub ? `<div class="text-[10px] text-slate-400 mt-0.5">${escapeHtml(sub)}</div>` : ''}
         </div>`;
-      const incomeTypes = [['Paket terapi', cur.income_by_type.PACKAGE], ['Pendaftaran', cur.income_by_type.REGISTRATION], ['Asesmen awal', cur.income_by_type.ASSESSMENT], ['Saldo awal migrasi', cur.income_by_type.OPENING]].filter(x => x[1] > 0);
+      const incomeTypes = [['Sesi terapi', cur.income_by_type.SESSION], ['Asesmen awal', cur.income_by_type.ASSESSMENT], ['No-show terpotong', cur.income_by_type.NOSHOW], ['Pendaftaran', cur.income_by_type.REGISTRATION]].filter(x => x[1] > 0);
       return header + cards + foldOpen_('cash-charts', 'trending-up', 'Grafik & Rincian Arus Kas', 'Tren, komposisi, pengeluaran & fee terbesar') + `
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 p-3">
           <div class="saas-card p-3">
@@ -9172,22 +9109,39 @@ const RTC_STANDARD_POSITIONS = [
     }
 
     function bookTotals_(months) {
-      const t = { gross: 0, therapist_fee: 0, admin_fee: 0, expenses: 0, total_cost: 0, net: 0, sessions: 0, income: { PACKAGE: 0, REGISTRATION: 0, ASSESSMENT: 0, OPENING: 0 }, admin_base: 0, admin_attendance: 0, admin_ot: 0 };
+      const t = { gross: 0, therapist_fee: 0, admin_fee: 0, expenses: 0, total_cost: 0, net: 0, sessions: 0, cash_in: 0, no_package: 0,
+        income: { SESSION: 0, ASSESSMENT: 0, NOSHOW: 0, REGISTRATION: 0 }, admin_base: 0, admin_attendance: 0, admin_ot: 0 };
       months.forEach(m => {
-        ['gross', 'therapist_fee', 'admin_fee', 'expenses', 'total_cost', 'net', 'sessions', 'admin_base', 'admin_attendance', 'admin_ot'].forEach(k => { t[k] += Number(m[k] || 0); });
-        ['PACKAGE', 'REGISTRATION', 'ASSESSMENT', 'OPENING'].forEach(k => { t.income[k] += Number(m.income_by_type[k] || 0); });
+        ['gross', 'therapist_fee', 'admin_fee', 'expenses', 'total_cost', 'net', 'sessions', 'cash_in', 'no_package', 'admin_base', 'admin_attendance', 'admin_ot'].forEach(k => { t[k] += Number(m[k] || 0); });
+        ['SESSION', 'ASSESSMENT', 'NOSHOW', 'REGISTRATION'].forEach(k => { t.income[k] += Number((m.income_by_type || {})[k] || 0); });
       });
+      t.treatment_gross = t.income.SESSION + t.income.ASSESSMENT + t.income.NOSHOW;   // bruto dari tindakan terlaksana
+      t.service_net = t.treatment_gross - t.therapist_fee;                            // jumlah net per layanan
       return t;
     }
 
     function bookRangeLabel_(data) { return 'Tahun ' + data.range; }
 
+    const BOOK_KIND_LABEL_ = { PAKET: 'Paket terapi', PAKET_PINDAHAN: 'Paket pindahan', TARIF_ASESMEN: 'Tarif asesmen', NOSHOW_PAKET: 'No-show potong paket', TIDAK_DIPOTONG: 'No-show tidak potong sesi', TANPA_PAKET: 'TANPA PAKET (bruto 0)', TANPA_TARIF_ASESMEN: 'TANPA TARIF ASESMEN (bruto 0)', TANPA_SESI: 'TANPA DATA SESI (bruto 0)' };
+    const BOOK_WIDTHS_ = { 'Rincian Layanan': [5, 12, 7, 12, 24, 14, 8, 18, 14, 16, 24, 17, 14, 12, 14], 'Arus Kas Masuk': [12, 16, 24, 14, 14, 24, 14, 16], 'Rumus & Catatan': [110] };
+
+    /** Rekap verifikasi: apakah jumlah rincian per tindakan sama dengan angka di kartu/ringkasan. */
+    function bookChecks_(data, t) {
+      const rows = data.ledger_rows || [];
+      const sumG = rows.reduce((a, x) => a + x.gross, 0), sumF = rows.reduce((a, x) => a + x.fee, 0);
+      const netCalc = (sumG - sumF) + t.income.REGISTRATION - (t.admin_fee + t.expenses);
+      return { rows: rows.length, sumG: sumG, sumF: sumF,
+        okG: sumG === t.treatment_gross, okF: sumF === t.therapist_fee, okNet: netCalc === t.net, netCalc: netCalc };
+    }
+
     function bookkeepingBodyHtml_() {
       const b = STATE.book, data = b.data;
       const months = data.months || [];
       const t = bookTotals_(months);
+      const ck = bookChecks_(data, t);
       const opts = (data.years || []).map(y => `<option value="${y}" ${String(b.range) === String(y) ? 'selected' : ''}>Tahun ${y}${String(y) === String((data.years || [])[0]) ? ' (berjalan)' : ''}</option>`).join('');
       const margin = t.gross > 0 ? Math.round((t.net / t.gross) * 1000) / 10 : 0;
+      const th = 'padding:7px;', td = 'padding:6px 7px;';
       return `
         <div class="space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
@@ -9202,34 +9156,65 @@ const RTC_STANDARD_POSITIONS = [
             </div>
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-            <div class="p-2.5 rounded-xl border border-slate-200 bg-white"><div class="text-[10px] font-semibold text-slate-500 uppercase">Pendapatan Bruto</div><div class="text-sm font-bold text-slate-900">${formatRupiah(t.gross)}</div></div>
+            <div class="p-2.5 rounded-xl border border-slate-200 bg-white"><div class="text-[10px] font-semibold text-slate-500 uppercase">Pendapatan Bruto</div><div class="text-sm font-bold text-slate-900">${formatRupiah(t.gross)}</div><div class="text-[10px] text-slate-500">Kas masuk ${formatRupiah(t.cash_in)}</div></div>
             <div class="p-2.5 rounded-xl border border-slate-200 bg-white"><div class="text-[10px] font-semibold text-slate-500 uppercase">Fee Terapis + Admin</div><div class="text-sm font-bold text-slate-900">${formatRupiah(t.therapist_fee + t.admin_fee)}</div></div>
             <div class="p-2.5 rounded-xl border border-slate-200 bg-white"><div class="text-[10px] font-semibold text-slate-500 uppercase">Pengeluaran RTC</div><div class="text-sm font-bold text-slate-900">${formatRupiah(t.expenses)}</div></div>
             <div class="p-2.5 rounded-xl border border-slate-200 bg-white"><div class="text-[10px] font-semibold text-slate-500 uppercase">Net RTC (${fmtPct_(margin)})</div><div class="text-sm font-bold ${t.net < 0 ? 'text-rose-700' : 'text-emerald-700'}">${formatRupiah(t.net)}</div></div>
           </div>
           <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <table class="rtc-rtable-off" style="width:100%;border-collapse:collapse;font-size:11.5px;min-width:620px;">
+            <table class="rtc-rtable-off" style="width:100%;border-collapse:collapse;font-size:11.5px;min-width:760px;">
               <thead><tr style="background:#f8fafc;text-align:right;color:#475569;">
-                <th style="padding:7px;text-align:left;">Bulan</th><th style="padding:7px;">Bruto</th><th style="padding:7px;">Fee Terapis</th><th style="padding:7px;">Fee Admin</th><th style="padding:7px;">Pengeluaran</th><th style="padding:7px;">Net RTC</th><th style="padding:7px;">Layanan</th></tr></thead>
-              <tbody>${months.map(m => `<tr style="border-top:1px solid #e2e8f0;text-align:right;"><td style="padding:6px 7px;text-align:left;font-weight:600;">${escapeHtml(m.label)}</td><td style="padding:6px 7px;">${formatRupiah(m.gross)}</td><td style="padding:6px 7px;">${formatRupiah(m.therapist_fee)}</td><td style="padding:6px 7px;">${formatRupiah(m.admin_fee)}</td><td style="padding:6px 7px;">${formatRupiah(m.expenses)}</td><td style="padding:6px 7px;font-weight:700;color:${m.net < 0 ? '#be123c' : '#047857'};">${formatRupiah(m.net)}</td><td style="padding:6px 7px;">${m.sessions}</td></tr>`).join('')}
-                <tr style="border-top:2px solid #0f172a;text-align:right;font-weight:700;background:#f8fafc;"><td style="padding:7px;text-align:left;">TOTAL</td><td style="padding:7px;">${formatRupiah(t.gross)}</td><td style="padding:7px;">${formatRupiah(t.therapist_fee)}</td><td style="padding:7px;">${formatRupiah(t.admin_fee)}</td><td style="padding:7px;">${formatRupiah(t.expenses)}</td><td style="padding:7px;">${formatRupiah(t.net)}</td><td style="padding:7px;">${t.sessions}</td></tr>
+                <th style="${th}text-align:left;">Bulan</th><th style="${th}">Bruto Tindakan</th><th style="${th}">Pendaftaran</th><th style="${th}">Fee Terapis</th><th style="${th}">Net Layanan</th><th style="${th}">Gaji Admin</th><th style="${th}">Pengeluaran</th><th style="${th}">Net RTC</th></tr></thead>
+              <tbody>${months.map(m => { const tg = Number(m.income_by_type.SESSION || 0) + Number(m.income_by_type.ASSESSMENT || 0) + Number(m.income_by_type.NOSHOW || 0); return `<tr style="border-top:1px solid #e2e8f0;text-align:right;"><td style="${td}text-align:left;font-weight:600;">${escapeHtml(m.label)}</td><td style="${td}">${formatRupiah(tg)}</td><td style="${td}">${formatRupiah(m.income_by_type.REGISTRATION || 0)}</td><td style="${td}">${formatRupiah(m.therapist_fee)}</td><td style="${td}">${formatRupiah(tg - m.therapist_fee)}</td><td style="${td}">${formatRupiah(m.admin_fee)}</td><td style="${td}">${formatRupiah(m.expenses)}</td><td style="${td}font-weight:700;color:${m.net < 0 ? '#be123c' : '#047857'};">${formatRupiah(m.net)}</td></tr>`; }).join('')}
+                <tr style="border-top:2px solid #0f172a;text-align:right;font-weight:700;background:#f8fafc;"><td style="${th}text-align:left;">TOTAL</td><td style="${th}">${formatRupiah(t.treatment_gross)}</td><td style="${th}">${formatRupiah(t.income.REGISTRATION)}</td><td style="${th}">${formatRupiah(t.therapist_fee)}</td><td style="${th}">${formatRupiah(t.service_net)}</td><td style="${th}">${formatRupiah(t.admin_fee)}</td><td style="${th}">${formatRupiah(t.expenses)}</td><td style="${th}">${formatRupiah(t.net)}</td></tr>
               </tbody>
             </table>
           </div>
-          <p class="text-[11px] text-slate-500">Excel berisi 5 lembar: Ringkasan, Pendapatan, Fee Terapis, Fee Admin, dan Pengeluaran (rincian per transaksi). Periode: ${escapeHtml(bookRangeLabel_(data))}.</p>
+          <div class="p-3 rounded-xl border ${ck.okG && ck.okF && ck.okNet ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-rose-200 bg-rose-50 text-rose-800'} text-[11px]">
+            <strong>${ck.okG && ck.okF && ck.okNet ? 'Pemeriksaan lolos' : 'Perlu diperiksa'}:</strong> ${ck.rows} tindakan terlaksana pada rincian • bruto ${formatRupiah(ck.sumG)} • fee ${formatRupiah(ck.sumF)} • Net RTC = Σ net layanan ${formatRupiah(t.service_net)} + pendaftaran ${formatRupiah(t.income.REGISTRATION)} − (gaji admin ${formatRupiah(t.admin_fee)} + pengeluaran ${formatRupiah(t.expenses)}) = ${formatRupiah(ck.netCalc)}.
+            ${t.no_package > 0 ? `<br><strong>${t.no_package} tindakan</strong> terlaksana tanpa paket/tarif sehingga bruto Rp 0 — periksa lembar "Rincian Layanan" (kolom Dasar Bruto).` : ''}
+          </div>
+          <p class="text-[11px] text-slate-500">Excel/PDF berisi: Ringkasan, Rumus &amp; Catatan, Rincian Layanan (per tindakan: tanggal, pasien, enrollment, terapis, paket, bruto, fee, net), Arus Kas Masuk, Fee Terapis, Gaji Admin, dan Pengeluaran. Periode: ${escapeHtml(bookRangeLabel_(data))}.</p>
         </div>`;
     }
 
     function bookAoa_(data) {
-      const months = data.months || [], t = bookTotals_(months);
+      const months = data.months || [], t = bookTotals_(months), ck = bookChecks_(data, t);
       const periode = bookRangeLabel_(data);
-      const summary = [['RUMAH TERAPI CENDRAWASIH (RTC) — PEMBUKUAN'], ['Periode', periode], [],
-        ['Bulan', 'Pendapatan Bruto', 'Fee Terapis', 'Fee Admin', 'Pengeluaran RTC', 'Total Biaya', 'Pendapatan Net RTC', 'Margin Net (%)', 'Layanan', 'TW', 'SI', 'OT', 'Pasien']]
-        .concat(months.map(m => [m.label, m.gross, m.therapist_fee, m.admin_fee, m.expenses, m.total_cost, m.net, m.margin_pct, m.sessions, (m.sessions_by_code || {}).TW || 0, (m.sessions_by_code || {}).SI || 0, (m.sessions_by_code || {}).OT || 0, m.patients]))
-        .concat([['TOTAL', t.gross, t.therapist_fee, t.admin_fee, t.expenses, t.total_cost, t.net, t.gross > 0 ? Math.round((t.net / t.gross) * 1000) / 10 : 0, t.sessions, '', '', '', '']]);
-      const income = [['Pendapatan Bruto per Sumber'], ['Periode', periode], [], ['Bulan', 'Paket Terapi', 'Pendaftaran', 'Asesmen Awal', 'Saldo Awal Migrasi', 'Total']]
-        .concat(months.map(m => [m.label, m.income_by_type.PACKAGE, m.income_by_type.REGISTRATION, m.income_by_type.ASSESSMENT, m.income_by_type.OPENING || 0, m.gross]))
-        .concat([['TOTAL', t.income.PACKAGE, t.income.REGISTRATION, t.income.ASSESSMENT, t.income.OPENING, t.gross]]);
+      const lr = data.ledger_rows || [];
+      const mLabel = ym => { const m = months.find(x => x.ym === ym); return m ? m.label : ym; };
+      const pct = (n, d) => d > 0 ? Math.round((n / d) * 1000) / 10 : 0;
+      const tgOf = m => Number(m.income_by_type.SESSION || 0) + Number(m.income_by_type.ASSESSMENT || 0) + Number(m.income_by_type.NOSHOW || 0);
+      const summary = [['RUMAH TERAPI CENDRAWASIH (RTC) — PEMBUKUAN'], ['Periode', periode], ['Dasar perhitungan', 'Bruto per tindakan/sesi TERLAKSANA (bukan kas masuk)'], [],
+        ['Bulan', 'Bruto Sesi Terapi', 'Bruto Asesmen Awal', 'Bruto No-Show Terpotong', 'Bruto Tindakan', 'Biaya Pendaftaran', 'Total Pendapatan Bruto', 'Fee Terapis', 'Net Layanan (Bruto Tindakan − Fee)', 'Gaji Admin', 'Pengeluaran RTC', 'Net RTC', 'Margin Net (%)', 'Layanan', 'TW', 'SI', 'OT', 'Pasien', 'Kas Masuk (info)']]
+        .concat(months.map(m => [m.label, m.income_by_type.SESSION, m.income_by_type.ASSESSMENT, m.income_by_type.NOSHOW, tgOf(m), m.income_by_type.REGISTRATION, m.gross, m.therapist_fee, tgOf(m) - m.therapist_fee, m.admin_fee, m.expenses, m.net, m.margin_pct, m.sessions, (m.sessions_by_code || {}).TW || 0, (m.sessions_by_code || {}).SI || 0, (m.sessions_by_code || {}).OT || 0, m.patients, m.cash_in]))
+        .concat([['TOTAL', t.income.SESSION, t.income.ASSESSMENT, t.income.NOSHOW, t.treatment_gross, t.income.REGISTRATION, t.gross, t.therapist_fee, t.service_net, t.admin_fee, t.expenses, t.net, pct(t.net, t.gross), t.sessions, '', '', '', '', t.cash_in]])
+        .concat([[], ['PEMERIKSAAN'],
+          ['Jumlah bruto Rincian Layanan', ck.sumG, 'harus = Bruto Tindakan', t.treatment_gross, ck.okG ? 'SESUAI' : 'TIDAK SESUAI'],
+          ['Jumlah fee Rincian Layanan', ck.sumF, 'harus = Fee Terapis', t.therapist_fee, ck.okF ? 'SESUAI' : 'TIDAK SESUAI'],
+          ['Net RTC dihitung ulang', ck.netCalc, 'harus = Net RTC', t.net, ck.okNet ? 'SESUAI' : 'TIDAK SESUAI'],
+          ['Tindakan tanpa paket/tarif (bruto 0)', t.no_package]]);
+      const notes = [['RUMUS & CATATAN PERHITUNGAN'], [],
+        ['1. Bruto per tindakan = harga per sesi paket yang terpotong (harga paket ÷ jumlah sesi). Paket belum dibayar tetap dihitung karena layanan sudah terlaksana. Paket pindahan memakai harga paketnya.'],
+        ['2. Asesmen awal = tarif asesmen enrollment saat sesi asesmen selesai. No-show yang memotong sesi = harga per sesi paket; fee terapisnya = fee no-show (sesuai Fee Layanan).'],
+        ['3. Biaya pendaftaran bukan sesi: masuk bruto pada bulan dibayar. Pembayaran paket TIDAK menambah bruto lagi (bruto dihitung saat sesi terlaksana); pembayaran hanya tampil sebagai Kas Masuk (keterangan).'],
+        ['4. Net Layanan = Bruto tindakan − Fee Terapis (per tindakan pada lembar Rincian Layanan).'],
+        ['5. Net RTC (per bulan) = Σ Net Layanan + Biaya Pendaftaran − (Gaji Admin + Pengeluaran RTC).'],
+        ['6. Bulan mengikuti tanggal tindakan (sesi/no-show). Pasien/enrollment/paket yang dihapus tidak ikut terhitung.'],
+        ['7. Kolom Dasar Bruto: PAKET / PAKET_PINDAHAN / TARIF_ASESMEN / NOSHOW_PAKET / TIDAK_DIPOTONG; nilai TANPA_... berarti data paket/tarif tidak ditemukan sehingga bruto 0 dan perlu diperiksa.']].map(r => r);
+      let no = 0;
+      const detail = [['RINCIAN LAYANAN TERLAKSANA (dasar perhitungan bruto & fee)'], ['Periode', periode], [],
+        ['No', 'Tanggal', 'Jam', 'Bulan', 'Pasien', 'No. RM', 'Layanan', 'Enrollment', 'Terapis', 'Jenis Tindakan', 'Dasar Bruto', 'Kode Paket', 'Bruto', 'Fee Terapis', 'Net Layanan']]
+        .concat(lr.map(x => [++no, x.date, x.time, mLabel(String(x.date).slice(0, 7)), x.patient_name, x.rm_number, x.service_code, x.enrollment_code, x.therapist, x.kind, BOOK_KIND_LABEL_[x.basis] || x.basis, x.package_code, x.gross, x.fee, x.net]))
+        .concat([['TOTAL', '', '', '', '', '', '', '', '', '', '', '', ck.sumG, ck.sumF, ck.sumG - ck.sumF]]);
+      const bySvc = {}; lr.forEach(x => { const k = x.service_code || '-'; bySvc[k] = bySvc[k] || { n: 0, g: 0, f: 0 }; bySvc[k].n++; bySvc[k].g += x.gross; bySvc[k].f += x.fee; });
+      detail.push([], ['REKAP PER LAYANAN'], ['Layanan', 'Jumlah Tindakan', '', '', '', '', '', '', '', '', '', '', 'Bruto', 'Fee Terapis', 'Net Layanan']);
+      Object.keys(bySvc).sort().forEach(k => detail.push([k, bySvc[k].n, '', '', '', '', '', '', '', '', '', '', bySvc[k].g, bySvc[k].f, bySvc[k].g - bySvc[k].f]));
+      const cr = data.cash_rows || [];
+      const cash = [['ARUS KAS MASUK (keterangan — bruto dihitung per sesi terlaksana)'], ['Periode', periode], [],
+        ['Tanggal', 'Kode Transaksi', 'Pasien', 'No. RM', 'Metode', 'Jenis Pembayaran', 'Nominal', 'Masuk Bruto (Pendaftaran)']]
+        .concat(cr.map(x => [x.date, x.code, x.patient_name, x.rm_number, x.method, x.type, x.amount, x.in_gross]))
+        .concat([['TOTAL', '', '', '', '', '', cr.reduce((a, x) => a + x.amount, 0), cr.reduce((a, x) => a + x.in_gross, 0)]]);
       const names = []; months.forEach(m => (m.therapist_items || []).forEach(x => { if (names.indexOf(x.name) === -1) names.push(x.name); }));
       const thRows = names.map(n => {
         let sum = 0; const row = months.map(m => { const it = (m.therapist_items || []).find(x => x.name === n); const v = it ? it.fee : 0; sum += v; return v; });
@@ -9237,17 +9222,14 @@ const RTC_STANDARD_POSITIONS = [
       });
       const thTotals = ['TOTAL'].concat(months.map((m, i) => thRows.reduce((a, r) => a + r[i + 1], 0)), [thRows.reduce((a, r) => a + r[months.length + 1], 0)]);
       const therapist = [['Fee Terapis per Bulan'], ['Periode', periode], [], ['Terapis'].concat(months.map(m => m.label), ['Total'])].concat(thRows, [thTotals]);
-      const admin = [['Fee Admin per Bulan'], ['Periode', periode], [], ['Bulan', 'Gaji Pokok', 'Kehadiran', 'Over Time', 'Total']]
-        .concat(months.map(m => [m.label, m.admin_base, m.admin_attendance, m.admin_ot, m.admin_fee]))
-        .concat([['TOTAL', t.admin_base, t.admin_attendance, t.admin_ot, t.admin_fee]]);
+      const ar = data.admin_rows || [];
+      const admin = [['Gaji Admin per Bulan'], ['Periode', periode], [], ['Bulan', 'Admin', 'Gaji Pokok', 'Kehadiran', 'Over Time', 'Total']]
+        .concat(ar.length ? ar.map(x => [mLabel(x.ym), x.name, x.base, x.attendance, x.ot, x.total]) : months.map(m => [m.label, '', m.admin_base, m.admin_attendance, m.admin_ot, m.admin_fee]))
+        .concat([['TOTAL', '', t.admin_base, t.admin_attendance, t.admin_ot, t.admin_fee]]);
       const exps = data.expense_rows || [];
       const expense = [['Rincian Pengeluaran RTC'], ['Periode', periode], [], ['Tanggal', 'Deskripsi', 'Nominal']]
         .concat(exps.map(x => [x.date, x.description, x.amount])).concat([['TOTAL', '', exps.reduce((a, x) => a + x.amount, 0)]]);
-      const ops = data.opening_rows || [];
-      const opening = [['Saldo Awal Migrasi per Enrollment (nilai sisa sesi paket pasien lama)'], ['Periode', periode], [], ['Tanggal', 'Pasien', 'No. RM', 'Layanan', 'Enrollment', 'Paket', 'Jumlah Sesi', 'Terpakai Awal', 'Sisa Saat Dicatat', 'Nilai (Bruto)']]
-        .concat(ops.map(o => [o.date, o.patient_name, o.rm_number, o.service_code, o.enrollment_code, o.package_name, o.session_count, o.carryover_used, o.remaining_at_opening, o.value]))
-        .concat([['TOTAL', '', '', '', '', '', '', '', ops.reduce((a, o) => a + o.remaining_at_opening, 0), ops.reduce((a, o) => a + o.value, 0)]]);
-      return { Ringkasan: summary, Pendapatan: income, 'Saldo Awal Migrasi': opening, 'Fee Terapis': therapist, 'Fee Admin': admin, Pengeluaran: expense };
+      return { Ringkasan: summary, 'Rumus & Catatan': notes, 'Rincian Layanan': detail, 'Arus Kas Masuk': cash, 'Fee Terapis': therapist, 'Gaji Admin': admin, Pengeluaran: expense };
     }
 
     async function downloadBookkeepingExcel() {
@@ -9263,7 +9245,8 @@ const RTC_STANDARD_POSITIONS = [
         Object.keys(sheets).forEach(name => {
           const ws = X.utils.aoa_to_sheet(sheets[name]);
           const cols = Math.max.apply(null, sheets[name].map(r => r.length));
-          ws['!cols'] = Array.from({ length: cols }, (_, i) => ({ wch: i === 0 ? 24 : (name === 'Pengeluaran' && i === 1 ? 40 : 16) }));
+          const wset = BOOK_WIDTHS_[name];
+          ws['!cols'] = Array.from({ length: cols }, (_, i) => ({ wch: wset ? (wset[i] || 14) : (i === 0 ? 24 : (name === 'Pengeluaran' && i === 1 ? 40 : 16)) }));
           X.utils.book_append_sheet(wb, ws, name);
         });
         const out = X.write(wb, { bookType: 'xlsx', type: 'array' });
@@ -9280,27 +9263,47 @@ const RTC_STANDARD_POSITIONS = [
     function exportBookkeepingPdf() {
       const data = STATE.book && STATE.book.data;
       if (!data) return;
-      const months = data.months || [], t = bookTotals_(months), periode = bookRangeLabel_(data);
-      const th = 'padding:6px;border-bottom:1px solid #cbd5e1;text-align:right;';
-      const td = 'padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:right;';
-      const exps = data.expense_rows || [];
+      const months = data.months || [], t = bookTotals_(months), ck = bookChecks_(data, t), periode = bookRangeLabel_(data);
+      const th = 'padding:5px 6px;border-bottom:1px solid #cbd5e1;text-align:right;background:#f1f5f9;';
+      const td = 'padding:4px 6px;border-bottom:1px solid #e2e8f0;text-align:right;';
+      const tdl = td.replace('text-align:right;', 'text-align:left;');
+      const exps = data.expense_rows || [], lr = data.ledger_rows || [], cr = data.cash_rows || [], ar = data.admin_rows || [];
+      const tgOf = m => Number(m.income_by_type.SESSION || 0) + Number(m.income_by_type.ASSESSMENT || 0) + Number(m.income_by_type.NOSHOW || 0);
+      const R = formatRupiah;
+      const dShort = ymd => { const q = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || '')); return q ? q[3] + '/' + q[2] + '/' + q[1] : escapeHtml(String(ymd || '')); };
+      const bySvc = {}; lr.forEach(x => { const k = x.service_code || '-'; bySvc[k] = bySvc[k] || { n: 0, g: 0, f: 0 }; bySvc[k].n++; bySvc[k].g += x.gross; bySvc[k].f += x.fee; });
+      const okAll = ck.okG && ck.okF && ck.okNet;
+      const h3 = 'font-size:13px;margin:16px 0 4px;';
       const html = `<!doctype html><html><head><meta charset="utf-8"><title>Pembukuan RTC CARE</title></head><body style="font-family:Arial,sans-serif;color:#0f172a;margin:16px;">
         <h1 style="margin:0;font-size:18px;">Pembukuan Rumah Terapi Cendrawasih (RTC)</h1>
-        <p style="margin:4px 0 12px;font-size:12px;color:#475569;">Periode: <strong>${escapeHtml(periode)}</strong> • Dicetak: ${escapeHtml(todayLocal_())}</p>
-        <table style="width:100%;border-collapse:collapse;font-size:11px;">
-          <thead><tr style="background:#f1f5f9;"><th style="${th}text-align:left;">Bulan</th><th style="${th}">Bruto</th><th style="${th}">Fee Terapis</th><th style="${th}">Fee Admin</th><th style="${th}">Pengeluaran</th><th style="${th}">Net RTC</th><th style="${th}">Layanan</th></tr></thead>
-          <tbody>${months.map(m => `<tr><td style="${td}text-align:left;">${escapeHtml(m.label)}</td><td style="${td}">${formatRupiah(m.gross)}</td><td style="${td}">${formatRupiah(m.therapist_fee)}</td><td style="${td}">${formatRupiah(m.admin_fee)}</td><td style="${td}">${formatRupiah(m.expenses)}</td><td style="${td}font-weight:700;">${formatRupiah(m.net)}</td><td style="${td}">${m.sessions}</td></tr>`).join('')}
-          <tr style="background:#f1f5f9;font-weight:700;"><td style="${td}text-align:left;">TOTAL</td><td style="${td}">${formatRupiah(t.gross)}</td><td style="${td}">${formatRupiah(t.therapist_fee)}</td><td style="${td}">${formatRupiah(t.admin_fee)}</td><td style="${td}">${formatRupiah(t.expenses)}</td><td style="${td}">${formatRupiah(t.net)}</td><td style="${td}">${t.sessions}</td></tr></tbody>
+        <p style="margin:4px 0 8px;font-size:12px;color:#475569;">Periode: <strong>${escapeHtml(periode)}</strong> • Dicetak: ${escapeHtml(todayLocal_())} • Dasar: bruto per sesi/tindakan terlaksana</p>
+        <div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px 10px;font-size:11px;background:#f8fafc;margin-bottom:10px;">
+          <strong>Rumus:</strong> Net Layanan = Bruto tindakan − Fee Terapis. &nbsp; Net RTC = Σ Net Layanan + Biaya Pendaftaran − (Gaji Admin + Pengeluaran RTC).<br>
+          Bruto tindakan = harga per sesi paket yang terpotong (paket belum dibayar tetap dihitung) / tarif asesmen / no-show yang memotong sesi. Pembayaran paket hanya tampil sebagai Kas Masuk (keterangan).
+        </div>
+        <table style="width:100%;border-collapse:collapse;font-size:10.5px;">
+          <thead><tr><th style="${th}text-align:left;">Bulan</th><th style="${th}">Bruto Tindakan</th><th style="${th}">Pendaftaran</th><th style="${th}">Fee Terapis</th><th style="${th}">Net Layanan</th><th style="${th}">Gaji Admin</th><th style="${th}">Pengeluaran</th><th style="${th}">Net RTC</th><th style="${th}">Kas Masuk</th></tr></thead>
+          <tbody>${months.map(m => `<tr style="page-break-inside:avoid;"><td style="${tdl}">${escapeHtml(m.label)}</td><td style="${td}">${R(tgOf(m))}</td><td style="${td}">${R(m.income_by_type.REGISTRATION || 0)}</td><td style="${td}">${R(m.therapist_fee)}</td><td style="${td}">${R(tgOf(m) - m.therapist_fee)}</td><td style="${td}">${R(m.admin_fee)}</td><td style="${td}">${R(m.expenses)}</td><td style="${td}font-weight:700;">${R(m.net)}</td><td style="${td}color:#64748b;">${R(m.cash_in || 0)}</td></tr>`).join('')}
+          <tr style="font-weight:700;background:#f1f5f9;"><td style="${tdl}">TOTAL</td><td style="${td}">${R(t.treatment_gross)}</td><td style="${td}">${R(t.income.REGISTRATION)}</td><td style="${td}">${R(t.therapist_fee)}</td><td style="${td}">${R(t.service_net)}</td><td style="${td}">${R(t.admin_fee)}</td><td style="${td}">${R(t.expenses)}</td><td style="${td}">${R(t.net)}</td><td style="${td}">${R(t.cash_in)}</td></tr></tbody>
         </table>
-        <h3 style="font-size:13px;margin:16px 0 4px;">Pendapatan Bruto per Sumber</h3>
-        <p style="font-size:12px;margin:0;">Paket terapi ${formatRupiah(t.income.PACKAGE)} • Pendaftaran ${formatRupiah(t.income.REGISTRATION)} • Asesmen awal ${formatRupiah(t.income.ASSESSMENT)} • Saldo awal migrasi ${formatRupiah(t.income.OPENING)}</p>
-        ${(data.opening_rows || []).length ? `<h3 style="font-size:13px;margin:16px 0 4px;">Saldo Awal Migrasi per Enrollment</h3>
-        <table style="width:100%;border-collapse:collapse;font-size:11px;"><thead><tr style="background:#f1f5f9;"><th style="${th}text-align:left;">Tanggal</th><th style="${th}text-align:left;">Pasien / Enrollment</th><th style="${th}">Sisa Sesi</th><th style="${th}">Nilai</th></tr></thead><tbody>${data.opening_rows.map(o => `<tr><td style="${td}text-align:left;">${escapeHtml(o.date)}</td><td style="${td}text-align:left;">${escapeHtml(o.patient_name)} (${escapeHtml(o.rm_number)})<br><span style="color:#64748b;">${escapeHtml(o.enrollment_code)} • ${escapeHtml(o.package_name)}</span></td><td style="${td}">${o.remaining_at_opening}/${o.session_count}</td><td style="${td}">${formatRupiah(o.value)}</td></tr>`).join('')}</tbody></table>` : ''}
-        <h3 style="font-size:13px;margin:16px 0 4px;">Fee Admin</h3>
-        <p style="font-size:12px;margin:0;">Gaji Pokok ${formatRupiah(t.admin_base)} • Kehadiran ${formatRupiah(t.admin_attendance)} • Over Time ${formatRupiah(t.admin_ot)} = ${formatRupiah(t.admin_fee)}</p>
-        <h3 style="font-size:13px;margin:16px 0 4px;">Rincian Pengeluaran RTC</h3>
-        <table style="width:100%;border-collapse:collapse;font-size:11px;"><tbody>${exps.length ? exps.map(x => `<tr><td style="${td}text-align:left;width:90px;">${escapeHtml(x.date)}</td><td style="${td}text-align:left;">${escapeHtml(x.description)}</td><td style="${td}width:120px;">${formatRupiah(x.amount)}</td></tr>`).join('') : '<tr><td style="padding:6px;color:#64748b;">Tidak ada pengeluaran pada periode ini.</td></tr>'}</tbody></table>
-        <p style="font-size:10px;color:#64748b;margin-top:14px;">Net RTC = Pendapatan Bruto (kas masuk + saldo awal migrasi) − (Fee Terapis + Fee Admin + Pengeluaran RTC). Saldo awal migrasi = harga per sesi × sisa sesi paket pasien lama saat didaftarkan.</p>
+        <p style="font-size:11px;margin:6px 0 0;"><strong>Pemeriksaan ${okAll ? 'SESUAI' : 'TIDAK SESUAI'}:</strong> ${lr.length} tindakan • Σ bruto rincian ${R(ck.sumG)} (${ck.okG ? 'sesuai' : 'beda'}) • Σ fee rincian ${R(ck.sumF)} (${ck.okF ? 'sesuai' : 'beda'}) • Net dihitung ulang ${R(ck.netCalc)} (${ck.okNet ? 'sesuai' : 'beda'})${t.no_package > 0 ? ' • <span style="color:#be123c;">' + t.no_package + ' tindakan tanpa paket/tarif (bruto Rp 0)</span>' : ''}</p>
+        <h3 style="${h3}">Rekap per Layanan</h3>
+        <table style="width:100%;border-collapse:collapse;font-size:10.5px;"><thead><tr><th style="${th}text-align:left;">Layanan</th><th style="${th}">Tindakan</th><th style="${th}">Bruto</th><th style="${th}">Fee Terapis</th><th style="${th}">Net Layanan</th></tr></thead><tbody>${Object.keys(bySvc).sort().map(k => `<tr><td style="${tdl}">${escapeHtml(k)}</td><td style="${td}">${bySvc[k].n}</td><td style="${td}">${R(bySvc[k].g)}</td><td style="${td}">${R(bySvc[k].f)}</td><td style="${td}">${R(bySvc[k].g - bySvc[k].f)}</td></tr>`).join('') || `<tr><td colspan="5" style="${tdl}color:#64748b;">Belum ada tindakan terlaksana.</td></tr>`}</tbody></table>
+        <h3 style="${h3}">Rincian Layanan Terlaksana (per tindakan)</h3>
+        <table style="width:100%;border-collapse:collapse;font-size:9.5px;"><thead><tr><th style="${th}text-align:left;">Tanggal</th><th style="${th}text-align:left;">Pasien / Enrollment</th><th style="${th}text-align:left;">Terapis</th><th style="${th}text-align:left;">Tindakan / Dasar</th><th style="${th}">Bruto</th><th style="${th}">Fee</th><th style="${th}">Net</th></tr></thead>
+          <tbody>${lr.length ? lr.map(x => `<tr style="page-break-inside:avoid;"><td style="${tdl}">${dShort(x.date)}<br><span style="color:#64748b;">${escapeHtml(x.time || '')}</span></td><td style="${tdl}">${escapeHtml(x.patient_name)} (${escapeHtml(x.rm_number)})<br><span style="color:#64748b;">${escapeHtml(x.enrollment_code)}</span></td><td style="${tdl}">${escapeHtml(x.therapist)}</td><td style="${tdl}">${escapeHtml(x.kind)}<br><span style="color:${/^TANPA/.test(x.basis) ? '#be123c' : '#64748b'};">${escapeHtml(BOOK_KIND_LABEL_[x.basis] || x.basis)}${x.package_code ? ' • ' + escapeHtml(x.package_code) : ''}</span></td><td style="${td}">${R(x.gross)}</td><td style="${td}">${R(x.fee)}</td><td style="${td}font-weight:700;">${R(x.net)}</td></tr>`).join('') : `<tr><td colspan="7" style="${tdl}color:#64748b;">Belum ada tindakan terlaksana pada periode ini.</td></tr>`}
+          <tr style="font-weight:700;background:#f1f5f9;"><td colspan="4" style="${tdl}">TOTAL</td><td style="${td}">${R(ck.sumG)}</td><td style="${td}">${R(ck.sumF)}</td><td style="${td}">${R(ck.sumG - ck.sumF)}</td></tr></tbody></table>
+        <h3 style="${h3}">Arus Kas Masuk (keterangan)</h3>
+        <table style="width:100%;border-collapse:collapse;font-size:9.5px;"><thead><tr><th style="${th}text-align:left;">Tanggal</th><th style="${th}text-align:left;">Kode / Pasien</th><th style="${th}text-align:left;">Jenis</th><th style="${th}">Nominal</th><th style="${th}">Masuk Bruto</th></tr></thead>
+          <tbody>${cr.length ? cr.map(x => `<tr style="page-break-inside:avoid;"><td style="${tdl}">${dShort(x.date)}</td><td style="${tdl}">${escapeHtml(x.code)}<br><span style="color:#64748b;">${escapeHtml(x.patient_name)} (${escapeHtml(x.rm_number)})</span></td><td style="${tdl}">${escapeHtml(x.type)}</td><td style="${td}">${R(x.amount)}</td><td style="${td}">${R(x.in_gross)}</td></tr>`).join('') : `<tr><td colspan="5" style="${tdl}color:#64748b;">Tidak ada pembayaran pada periode ini.</td></tr>`}
+          <tr style="font-weight:700;background:#f1f5f9;"><td colspan="3" style="${tdl}">TOTAL</td><td style="${td}">${R(cr.reduce((a, x) => a + x.amount, 0))}</td><td style="${td}">${R(cr.reduce((a, x) => a + x.in_gross, 0))}</td></tr></tbody></table>
+        <h3 style="${h3}">Gaji Admin</h3>
+        <table style="width:100%;border-collapse:collapse;font-size:10.5px;"><thead><tr><th style="${th}text-align:left;">Bulan / Admin</th><th style="${th}">Gaji Pokok</th><th style="${th}">Kehadiran</th><th style="${th}">Over Time</th><th style="${th}">Total</th></tr></thead>
+          <tbody>${(ar.length ? ar : []).map(x => `<tr><td style="${tdl}">${escapeHtml(x.ym)} • ${escapeHtml(x.name)}</td><td style="${td}">${R(x.base)}</td><td style="${td}">${R(x.attendance)}</td><td style="${td}">${R(x.ot)}</td><td style="${td}">${R(x.total)}</td></tr>`).join('')}
+          <tr style="font-weight:700;background:#f1f5f9;"><td style="${tdl}">TOTAL</td><td style="${td}">${R(t.admin_base)}</td><td style="${td}">${R(t.admin_attendance)}</td><td style="${td}">${R(t.admin_ot)}</td><td style="${td}">${R(t.admin_fee)}</td></tr></tbody></table>
+        <h3 style="${h3}">Rincian Pengeluaran RTC</h3>
+        <table style="width:100%;border-collapse:collapse;font-size:10.5px;"><tbody>${exps.length ? exps.map(x => `<tr><td style="${tdl}width:90px;">${dShort(x.date)}</td><td style="${tdl}">${escapeHtml(x.description)}</td><td style="${td}width:120px;">${R(x.amount)}</td></tr>`).join('') : `<tr><td style="${tdl}color:#64748b;">Tidak ada pengeluaran pada periode ini.</td></tr>`}
+          <tr style="font-weight:700;background:#f1f5f9;"><td colspan="2" style="${tdl}">TOTAL</td><td style="${td}">${R(t.expenses)}</td></tr></tbody></table>
       </body></html>`;
       openPrintSheet('Pembukuan RTC — ' + periode, html, 'pembukuan-rtc-' + (/^\d{4}$/.test(String(data.range)) ? data.range : '12-bulan'));
     }
