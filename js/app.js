@@ -697,14 +697,15 @@
       const styles = {
         success: 'bg-emerald-900 text-white border-emerald-700',
         error: 'bg-rose-900 text-white border-rose-700',
-        info: 'bg-slate-900 text-white border-slate-700'
+        info: 'bg-slate-900 text-white border-slate-700',
+        warning: 'rtc-toast-warn text-white'
       };
-      const iconName = type === 'success' ? 'check-circle-2' : (type === 'error' ? 'alert-circle' : 'info');
+      const iconName = type === 'success' ? 'check-circle-2' : (type === 'error' ? 'alert-circle' : (type === 'warning' ? 'alert-circle' : 'info'));
       while (container.children.length >= 3) container.removeChild(container.firstChild);
 
       const el = document.createElement('div');
       el.id = id;
-      el.setAttribute('role', type === 'error' ? 'alert' : 'status');
+      el.setAttribute('role', (type === 'error' || type === 'warning') ? 'alert' : 'status');
       el.className = `pointer-events-auto flex items-start gap-3 px-4 py-3 rounded-xl border shadow-lg text-sm animate-fade ${styles[type] || styles.info}`;
       el.innerHTML = `
         <i data-lucide="${iconName}" class="w-4 h-4 shrink-0 mt-0.5"></i>
@@ -713,7 +714,7 @@
       el.onclick = function () { el.remove(); };
       container.appendChild(el);
       refreshIcons();
-      setTimeout(() => { const t = document.getElementById(id); if (t) t.remove(); }, type === 'error' ? 7000 : 4500);
+      setTimeout(() => { const t = document.getElementById(id); if (t) t.remove(); }, type === 'warning' ? 10000 : (type === 'error' ? 7000 : 4500));
     }
 
     let _modalPrevFocus = null;
@@ -1624,6 +1625,7 @@
       let extraSection = '';
       if (d.role === 'owner') {
         await renderOwnerDashboard_(container, d, cashPromise);
+        mountOrphanCard_(container);          // V86 (tidak menunggu; opsional)
         return;
       } else if ((d.role === 'admin' || d.role === 'terapis') && Array.isArray(d.todayAppointments)) {
         const assignedRows_ = (d.assignedPatients || []).map(item => `
@@ -1744,6 +1746,7 @@
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">${metricsHtml}</div>
         ${extraSection}
       `;
+      if (d.role === 'admin') mountOrphanCard_(container);   // V86
     }
 
     /**
@@ -5755,6 +5758,7 @@
         reason: isAssessment ? 'Tindakan asesmen awal terlaksana' : 'Sesi terapi terlaksana sesuai jadwal'
       });
       showToast((res && res.message) || 'Status diperbarui.', res && res.success ? 'success' : 'error');
+      if (res && res.success && res.data && res.data.package_warning) showToast(res.data.package_warning, 'warning');   // V86
       renderActiveTabContent();
     }
 
@@ -5806,6 +5810,7 @@
       if (res && res.success) {
         closeModal();
         showToast(res.message, 'success');
+        if (res.data && res.data.package_warning) showToast(res.data.package_warning, 'warning');   // V86
         renderActiveTabContent();
       } else {
         showToast((res && res.message) || 'Gagal memproses.', 'error');
@@ -7004,6 +7009,7 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
       const hasEnrollSelected = !!(selectedOpt && String(selectedOpt.value || '').trim());
       const svcCode = hasEnrollSelected ? normalizeServiceCode(selectedOpt.getAttribute('data-svc')) : '';
       const allPackages = getResolvedPackagesCatalog_();
+      v86OpenPackagesBanner_(hasEnrollSelected ? String(selectedOpt.value).trim() : '');
 
       const setSubmitEnabled = (enabled) => {
         if (!submitBtn) return;
@@ -7128,6 +7134,7 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Pilih Layanan / Paket (Sesuai Enrollment & Tarif) *</label>
             <div id="pur-enroll-svc-badge" class="mb-1.5"></div>
+            <div id="pur-balance-banner" class="mb-1.5"></div>
             <select id="pur-pkg" onchange="updatePackageTariffPreview()" required disabled class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 opacity-60">
               <option value="">-- Memuat pilihan paket terdaftar... --</option>
             </select>
@@ -7303,6 +7310,17 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
         : planChanged
         ? `<br>Nominal terbayar menjadi <strong>${formatRupiah(price)}</strong> (sebelumnya ${formatRupiah(p.total_paid)}); transaksi pembayaran ikut disesuaikan.`
         : `<br>Jenis paket tetap, nominal terbayar tidak berubah (${formatRupiah(p.total_paid)}).`;
+      // V86: peringatan risiko bila sisa paket dikurangi
+      const risk = d.risk || { scheduled: [], others: [] };
+      const oldRem = Number(p.session_count) - Number(p.sessions_used);
+      if (rem < oldRem) {
+        const parts = [];
+        if (risk.scheduled && risk.scheduled.length) {
+          parts.push('Ada <strong>' + risk.scheduled.length + ' jadwal aktif</strong> (' + risk.scheduled.slice(0, 3).map(x => escapeHtml(x.date + ' ' + x.start_time)).join(', ') + '). Saat jadwal itu selesai' + (rem <= 0 ? ', paket ini sudah habis sehingga ' : ', ') + (risk.others && risk.others.length ? 'sesi memotong paket lain: <strong>' + risk.others.map(o => escapeHtml(o.purchase_code) + ' (sisa ' + o.remaining + ')').join(', ') + '</strong>.' : 'sesi tercatat <strong>TANPA paket</strong> karena tidak ada paket lain bersaldo.'));
+        }
+        parts.push('Kurangi sisa hanya bila sesinya <strong>sudah benar-benar terjadi</strong>. Sesi yang akan datang otomatis memotong paket lama ini saat selesai.');
+        html += '<div class="rtc-warn-box mt-1.5">' + parts.join('<br>') + '</div>';
+      }
       box.innerHTML = html;
     }
 
@@ -7428,14 +7446,153 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
       }
     }
 
+    /* ========================================================================
+     * V86 — TAUTAN SESI KE PAKET & KONTROL PENCEGAHAN
+     * ======================================================================== */
+    /** Kartu "Sesi tanpa paket" (Owner/Admin). Muncul hanya bila ada; gagal memuat = diam (tidak mengganggu dashboard). */
+    async function mountOrphanCard_(container) {
+      try {
+        if (!container || !STATE.user || ['owner', 'admin'].indexOf(STATE.user.activeRole) === -1) return;
+        if (!document.getElementById('orphan-slot')) container.insertAdjacentHTML('afterbegin', '<div id="orphan-slot"></div>');
+        const res = await callServer('getSessionsWithoutPackage', { token: STATE.token });
+        const slot = document.getElementById('orphan-slot');
+        if (!slot) return;
+        if (!res || !res.success || !res.data || !res.data.count) { slot.innerHTML = ''; return; }
+        STATE.orphan = res.data;
+        slot.innerHTML = `<button type="button" class="rtc-orphan-card" onclick="openOrphanSessionsModal()" aria-label="${res.data.count} sesi perlu paket. Ketuk untuk menautkan.">
+          <i data-lucide="link" class="w-5 h-5 shrink-0"></i>
+          <span class="min-w-0 flex-1"><span class="block text-sm font-bold">${res.data.count} sesi perlu paket</span><span class="block text-[11px] opacity-80">Sesi terlaksana belum tertaut ke paket sehingga bruto Rp 0. Ketuk untuk menautkan.</span></span>
+          <i data-lucide="chevron-right" class="w-4 h-4 shrink-0"></i></button>`;
+        refreshIcons();
+      } catch (e) { /* opsional */ }
+    }
+
+    async function openOrphanSessionsModal() {
+      openModal('Sesi Tanpa Paket', '<div class="p-4 text-xs text-slate-500">Memuat daftar sesi...</div>', { size: 'lg' });
+      const res = await callServer('getSessionsWithoutPackage', { token: STATE.token }, { noDedupe: true });
+      if (!res || !res.success || !res.data) { closeModal(); showToast((res && res.message) || 'Gagal memuat daftar sesi.', 'error'); return; }
+      STATE.orphan = res.data;
+      const list = res.data.sessions || [];
+      if (!list.length) {
+        closeModal(); showToast('Semua sesi sudah tertaut ke paket.', 'success');
+        const slot = document.getElementById('orphan-slot'); if (slot) slot.innerHTML = '';
+        return;
+      }
+      openModal('Sesi Tanpa Paket (' + res.data.count + ')', `
+        <div class="space-y-2">
+          <p class="text-[11px] text-slate-600">Sesi ini sudah terlaksana tetapi belum terhubung ke paket. Tautkan agar bruto dan sisa paket benar. Fee terapis dan data sesi tidak berubah.</p>
+          ${list.map((x, i) => `<div class="rtc-orphan-row">
+            <div class="min-w-0 flex-1">
+              <div class="text-sm font-bold text-slate-900 rtc-clamp2">${escapeHtml(x.patient_name)} <span class="font-normal text-slate-500">(${escapeHtml(x.rm_number)})</span></div>
+              <div class="text-[11px] text-slate-500">${escapeHtml(x.service_code)} • ${escapeHtml(x.session_date)} ${escapeHtml(x.start_time)} • ${escapeHtml(x.therapist_name || '-')}</div>
+            </div>
+            <button type="button" onclick="openLinkSessionModal(${i})" class="rtc-touch-btn px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold shrink-0">Tautkan</button>
+          </div>`).join('')}
+          ${res.data.count > list.length ? '<p class="text-[11px] text-slate-500">Menampilkan ' + list.length + ' sesi pertama.</p>' : ''}
+        </div>`, { size: 'lg' });
+    }
+
+    function openLinkSessionModal(i) {
+      const x = (STATE.orphan && STATE.orphan.sessions || [])[i]; if (!x) return;
+      const cands = x.candidates || [];
+      const body = cands.length === 0
+        ? `<div class="rtc-warn-box">Belum ada paket bersaldo untuk layanan ini. Buat paket baru di menu <strong>Paket Terapi</strong>, lalu tautkan sesi ini.</div>
+           <button type="button" onclick="closeModal(); navigateTab('billing')" class="rtc-touch-btn w-full mt-3 py-2.5 bg-slate-900 text-white text-xs font-semibold rounded-xl">Buka Paket Terapi</button>`
+        : `<div class="space-y-2" role="radiogroup" aria-label="Pilih paket">
+            ${cands.map(c => `<label class="rtc-exp-opt ${c.id === x.suggested_id ? 'is-on' : ''}">
+              <input type="radio" name="lk-pkg" value="${escapeHtml(c.id)}" ${c.id === x.suggested_id ? 'checked' : ''} onchange="document.querySelectorAll('.rtc-exp-opt').forEach(function(e){e.classList.toggle('is-on', !!e.querySelector('input:checked'))})" />
+              <div class="text-xs min-w-0">
+                <div class="font-semibold text-slate-900">${escapeHtml(c.purchase_code)} • ${escapeHtml(c.name)} <span class="font-normal text-slate-500">(${c.is_carryover ? 'paket pindahan' : 'paket aplikasi'})</span></div>
+                <div class="text-[11px] text-slate-600 mt-0.5">${c.remaining > 0 ? 'Sisa <strong>' + c.remaining + '</strong> dari ' + c.session_count + ' sesi' : 'Sudah ' + c.used + '/' + c.session_count} • ${formatRupiah(c.unit)}/sesi${c.id === x.suggested_id ? ' • <strong class="text-emerald-700">disarankan (paket lama dulu)</strong>' : ''}</div>
+                ${c.remaining === 0 && c.restorable ? '<div class="text-[11px] text-amber-800 mt-0.5">Paket sudah penuh. Memilih ini mengembalikan 1 sesi pindahan agar sesi ini tercatat sebagai sesi ke-' + c.used + ' paket.</div>' : ''}
+              </div></label>`).join('')}
+          </div>
+          <button type="button" id="btn-link-session" onclick="submitLinkSession(${i})" class="rtc-touch-btn w-full mt-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl">Tautkan Sesi</button>`;
+      openModal('Tautkan Sesi ke Paket', `
+        <div class="space-y-3">
+          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-0.5">
+            <div class="font-bold text-slate-900">${escapeHtml(x.patient_name)} <span class="font-normal text-slate-500">(${escapeHtml(x.rm_number)})</span></div>
+            <div>${escapeHtml(x.service_code)} • ${escapeHtml(x.enrollment_code)} • ${escapeHtml(x.session_date)} ${escapeHtml(x.start_time)} • ${escapeHtml(x.therapist_name || '-')}</div>
+          </div>
+          ${body}
+        </div>`, { size: 'lg' });
+    }
+
+    async function submitLinkSession(i) {
+      const x = (STATE.orphan && STATE.orphan.sessions || [])[i]; if (!x) return;
+      const picked = document.querySelector('input[name="lk-pkg"]:checked');
+      if (!picked) { showToast('Pilih paket terlebih dahulu.', 'error'); return; }
+      const c = (x.candidates || []).find(k => k.id === picked.value);
+      const btn = document.getElementById('btn-link-session'); if (btn) { btn.disabled = true; btn.textContent = 'Menautkan...'; }
+      const res = await callServer('linkSessionToPackage', { token: STATE.token, session_id: x.session_id, package_id: picked.value, restore_carryover: !!(c && c.remaining === 0 && c.restorable), reason: 'Tautkan sesi tanpa paket' });
+      if (res && res.success) {
+        showToast(res.message, 'success');
+        if (STATE.cache && typeof STATE.cache.clear === 'function') STATE.cache.clear();
+        const left = Math.max(0, Number((STATE.orphan && STATE.orphan.count) || 1) - 1);
+        if (left > 0) { await openOrphanSessionsModal(); } else { closeModal(); await renderActiveTabContent(); }
+      } else {
+        if (btn) { btn.disabled = false; btn.textContent = 'Tautkan Sesi'; }
+        showToast((res && res.message) || 'Gagal menautkan sesi.', 'error');
+      }
+    }
+
+    /** Hapus paket yang sudah dipakai sesi terlaksana: pilih paket tujuan untuk memindahkan sesinya, lalu hapus. */
+    function openMoveBeforeDeleteModal_(data, purchaseId, reason) {
+      STATE.moveDel = { purchaseId: purchaseId, reason: reason };
+      const cands = data.candidates || [];
+      openModal('Pindahkan Sesi Sebelum Menghapus Paket', `
+        <div class="space-y-3">
+          <div class="rtc-warn-box">Paket <strong>${escapeHtml(data.purchase_code)}</strong> sudah dipakai <strong>${(data.sessions || []).length} sesi terlaksana</strong>. Agar sesi tidak kehilangan paket, pindahkan dulu ke paket lain.
+            <ul class="mt-1 list-disc pl-4">${(data.sessions || []).map(s => '<li>' + escapeHtml(s.label) + '</li>').join('')}</ul></div>
+          ${cands.length === 0 ? `<p class="text-xs text-slate-700">Tidak ada paket lain dengan sisa cukup (${data.needed} sesi), sehingga paket <strong>tidak dapat dihapus</strong>. Buat paket baru atau perbaiki lewat Koreksi Paket, lalu coba lagi.</p>
+            <button type="button" onclick="closeModal()" class="rtc-touch-btn w-full py-2.5 border border-slate-200 text-slate-700 text-xs font-semibold rounded-xl">Tutup</button>`
+          : `<div class="space-y-2" role="radiogroup" aria-label="Paket tujuan">${cands.map((c, k) => `<label class="rtc-exp-opt ${k === 0 ? 'is-on' : ''}">
+              <input type="radio" name="mv-pkg" value="${escapeHtml(c.id)}" ${k === 0 ? 'checked' : ''} onchange="document.querySelectorAll('.rtc-exp-opt').forEach(function(e){e.classList.toggle('is-on', !!e.querySelector('input:checked'))})" />
+              <div class="text-xs"><div class="font-semibold text-slate-900">${escapeHtml(c.purchase_code)} • ${escapeHtml(c.name)} <span class="font-normal text-slate-500">(${c.is_carryover ? 'pindahan' : 'aplikasi'})</span></div>
+              <div class="text-[11px] text-slate-600">Sisa ${c.remaining} sesi${k === 0 ? ' • <strong class="text-emerald-700">paket lama dulu</strong>' : ''}</div></div></label>`).join('')}</div>
+            <button type="button" id="btn-move-del" onclick="submitMoveBeforeDelete_()" class="rtc-touch-btn w-full py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold rounded-xl">Pindahkan Sesi & Hapus Paket</button>`}
+        </div>`, { size: 'lg' });
+    }
+
+    async function submitMoveBeforeDelete_() {
+      const m = STATE.moveDel; if (!m) return;
+      const picked = document.querySelector('input[name="mv-pkg"]:checked');
+      if (!picked) { showToast('Pilih paket tujuan.', 'error'); return; }
+      const btn = document.getElementById('btn-move-del'); if (btn) { btn.disabled = true; btn.textContent = 'Memproses...'; }
+      const res = await callServer('deletePackagePurchaseRecord', { token: STATE.token, purchase_id: m.purchaseId, reason: m.reason, move_to_package_id: picked.value });
+      if (res && res.success) {
+        closeModal(); showToast(res.message, 'success');
+        if (STATE.cache && typeof STATE.cache.clear === 'function') STATE.cache.clear();
+        if (STATE.pagination && STATE.pagination.packages) STATE.pagination.packages.page = 1;
+        await renderActiveTabContent();
+      } else {
+        if (btn) { btn.disabled = false; btn.textContent = 'Pindahkan Sesi & Hapus Paket'; }
+        showToast((res && res.message) || 'Gagal menghapus paket.', 'error');
+      }
+    }
+
+    /** Banner informasi saat membuat paket baru bila paket lama masih bersaldo (tidak memblokir). */
+    let _v86BannerSeq = 0;
+    async function v86OpenPackagesBanner_(enrollmentId) {
+      const el = document.getElementById('pur-balance-banner'); if (!el) return;
+      const seq = ++_v86BannerSeq;
+      if (!enrollmentId) { el.innerHTML = ''; return; }
+      const res = await callServer('getEnrollmentOpenPackages', { token: STATE.token, enrollment_id: enrollmentId });
+      const el2 = document.getElementById('pur-balance-banner');
+      if (!el2 || seq !== _v86BannerSeq) return;
+      const pk = (res && res.success && res.data && res.data.packages) || [];
+      el2.innerHTML = pk.length ? `<div class="rtc-warn-box">Pasien ini <strong>masih punya paket bersaldo</strong>: ${pk.map(c => escapeHtml(c.purchase_code) + ' sisa ' + c.remaining + ' (' + (c.is_carryover ? 'pindahan' : 'aplikasi') + ')').join(', ')}. Sesi berikutnya memotong paket lama ini dulu; paket baru dipakai setelah paket lama habis.</div>` : '';
+    }
+
     async function handleDeletePackagePurchase(purchaseId, purchaseCode, usedSessions, totalPaid, isCarry) {
       const msg = (isCarry ? 'Saldo awal paket pindahan ' : 'Paket ') + purchaseCode + ' dihapus permanen karena salah input.\n'
         + (Number(totalPaid) > 0 ? 'Pembayaran paket ini (' + formatRupiah(totalPaid) + ') ikut dihapus dari catatan keuangan dan tidak tertinggal di layanan lain.\n' : '')
-        + (Number(usedSessions) > 0 ? 'Sesi terapi yang sudah terlaksana tetap tercatat; hanya potongan paketnya dilepas.\n' : '')
+        + (Number(usedSessions) > 0 ? 'Sesi terapi yang sudah terlaksana tetap tercatat; jika paket ini sudah dipakai sesi terlaksana, Anda diminta memindahkan sesinya ke paket lain lebih dulu.\n' : '')
         + 'Tindakan ini tidak dapat dibatalkan.';
       const reason = await askReasonDialog_('Hapus paket terapi', msg, { confirmText: 'Hapus Paket' });
       if (!reason) return;
       const res = await callServer('deletePackagePurchaseRecord', { token: STATE.token, purchase_id: purchaseId, reason: reason });
+      if (res && !res.success && res.data && res.data.requires_move) { openMoveBeforeDeleteModal_(res.data, purchaseId, reason); return; }   // V86
       if (res && res.success) {
         showToast(res.message, 'success');
         if (STATE.cache && typeof STATE.cache.clear === 'function') STATE.cache.clear();
