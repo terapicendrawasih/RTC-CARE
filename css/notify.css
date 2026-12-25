@@ -7,22 +7,28 @@
 #rtc-nt-bar span{flex:1 1 100%;font-size:14px;font-weight:600;color:#0f172a}
 @media (min-width:1024px){#rtc-nt-bar{left:auto;right:24px;bottom:24px;max-width:440px}}
 #rtc-nt-bar .rtc-nt-btn{flex:1}
-/* V88 pengaturan */
-.rtc-nt h4{margin:18px 0 4px;font-size:14px;font-weight:800;color:#0f172a}
-.rtc-nt h4:first-child{margin-top:0}
-.rtc-nt h4 small{font-weight:500;color:#64748b}
-.rtc-nt-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #e2e8f0;min-height:52px}
+/* V89 pengaturan: kartu per kelompok, ukuran seragam di iOS/Android/desktop */
+.rtc-nt-sec{margin:0 0 18px}
+.rtc-nt-sec h4{margin:0;font-size:15px;line-height:1.3;font-weight:800;color:#0f172a}
+.rtc-nt-sec>small{display:block;margin:2px 0 8px;font-size:12px;line-height:1.4;color:#64748b}
+.rtc-nt-card{border:1px solid #e2e8f0;border-radius:14px;background:#fff;padding:0 12px}
+.rtc-nt-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:58px;padding:8px 0}
+.rtc-nt-row+.rtc-nt-row{border-top:1px solid #eef2f7}
 .rtc-nt-lbl{min-width:0;flex:1}
-.rtc-nt-lbl b{display:block;font-size:13.5px;font-weight:600;color:#0f172a}
-.rtc-nt-lbl small{display:block;font-size:12px;color:#64748b}
-.rtc-nt-ctl{display:flex;align-items:center;gap:10px;flex:none}
-.rtc-nt-ctl input[type=time],.rtc-nt-ctl select{-webkit-appearance:none;appearance:none;height:38px;width:112px;padding:0 8px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#0f172a;font-size:16px;text-align:center;text-align-last:center}
-.rtc-nt-sw{position:relative;display:inline-block;width:46px;height:28px;flex:none}
-.rtc-nt-sw input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer;z-index:1}
-.rtc-nt-sw i{position:absolute;inset:0;border-radius:28px;background:#cbd5e1;transition:background .12s}
-.rtc-nt-sw i:after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .12s}
+.rtc-nt-lbl b{display:block;font-size:14px;line-height:1.35;font-weight:600;color:#0f172a}
+.rtc-nt-lbl small{display:block;margin-top:1px;font-size:12px;line-height:1.35;color:#64748b}
+.rtc-nt-ctl{display:flex;align-items:center;gap:12px;flex:none}
+.rtc-nt-ctl select{-webkit-appearance:none;appearance:none;box-sizing:border-box;width:98px;height:40px;margin:0;padding:0 22px 0 12px;text-overflow:clip;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2364748b' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 9px center;color:#0f172a;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
+.rtc-nt-row:has(.rtc-nt-sw input:not(:checked)) select{opacity:.5}
+.rtc-nt-sw{position:relative;display:inline-block;width:46px;height:28px;flex:none;margin:0}
+.rtc-nt-sw input{position:absolute;left:0;top:-8px;width:100%;height:44px;opacity:0;margin:0;cursor:pointer;z-index:1}
+.rtc-nt-sw i{position:absolute;inset:0;border-radius:28px;background:#cbd5e1;transition:background .15s}
+.rtc-nt-sw i:after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(15,23,42,.3);transition:transform .15s}
 .rtc-nt-sw input:checked+i{background:#047857}
 .rtc-nt-sw input:checked+i:after{transform:translateX(18px)}
 .rtc-nt-sw input:focus-visible+i{outline:2px solid #0a7ea4;outline-offset:2px}
-.rtc-nt-save{position:sticky;bottom:-20px;background:#fff;padding:8px 0 4px}
 .rtc-nt .rtc-nt-warn{color:#92400e;background:#fef3c7;padding:10px;border-radius:10px}
+.rtc-nt-save{position:sticky;bottom:calc(-1.25rem - env(safe-area-inset-bottom,0px));margin:0 -20px calc(-1.25rem - env(safe-area-inset-bottom,0px));padding:12px 20px calc(12px + env(safe-area-inset-bottom,0px));background:#fff;border-top:1px solid #e2e8f0;z-index:2}
+.rtc-nt .rtc-nt-save .rtc-nt-btn{margin:0;min-height:48px;font-size:14px;border-radius:12px}
+@media (min-width:640px){.rtc-nt-ctl select{width:100px;font-size:14px}}
+@media (max-width:340px){.rtc-nt-card{padding:0 9px}.rtc-nt-ctl{gap:8px}.rtc-nt-ctl select{width:90px;padding-left:9px}.rtc-nt-lbl b{font-size:13px}}

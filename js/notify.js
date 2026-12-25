@@ -1,7 +1,7 @@
-/* RTC CARE V88 — Notifikasi (Web Push): aktif/mati per perangkat, pengaturan Owner/Admin, ajakan otomatis per versi. */
+/* RTC CARE V89 — Notifikasi (Web Push): aktif/mati per perangkat, pengaturan Owner/Admin, ajakan otomatis per versi. */
 (function () {
   'use strict';
-  var VER = 'V88';
+  var VER = 'V89';
   var LS = 'rtc_push_device', LS_OFF = 'rtc_push_off', LS_OUT = 'rtc_push_logout', LS_INTRO = 'rtc_push_intro', LS_LATER = 'rtc_push_later';
   var CFG_CACHE = 'rtc-push';          // dibaca service worker (tidak ikut terhapus saat ganti versi)
   var publicKey = '', synced = '', introTimer = 0;
@@ -122,18 +122,23 @@
     ['no_show', 'Pasien tidak hadir', 'Owner, Admin'], ['laporan_terbit', 'Laporan disetujui', 'Wali'], ['laporan_supervisi', 'Laporan menunggu supervisi', 'Owner'],
     ['laporan_revisi', 'Laporan diminta revisi', 'Pembuat laporan'], ['tagihan', 'Tagihan baru', 'Wali'], ['pembayaran', 'Pembayaran dicatat', 'Wali']];
   function sw(id, on, label) { return '<label class="rtc-nt-sw"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + ' aria-label="' + label + '"><i></i></label>'; }
-  function row(title, sub, ctl) { return '<div class="rtc-nt-row"><div class="rtc-nt-lbl"><b>' + title + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div><div class="rtc-nt-ctl">' + ctl + '</div></div>'; }
+  function row(title, sub, ctl) { return '<div class="rtc-nt-row"><div class="rtc-nt-lbl"><b>' + title + '</b><small>' + sub + '</small></div><div class="rtc-nt-ctl">' + ctl + '</div></div>'; }
+  function card(title, sub, rows) { return '<section class="rtc-nt-sec"><h4>' + title + '</h4><small>' + sub + '</small><div class="rtc-nt-card">' + rows + '</div></section>'; }
+  function timeSel(id, val, label) {
+    var list = []; for (var m = 0; m < 1440; m += 15) list.push(('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2));
+    if (list.indexOf(val) === -1) list = list.concat(val).sort();
+    return '<select id="' + id + '" aria-label="' + label + '">' + list.map(function (t) { return '<option value="' + t + '"' + (t === val ? ' selected' : '') + '>' + t.replace(':', '.') + '</option>'; }).join('') + '</select>';
+  }
   function formHtml(s) {
     var h = serverReady ? '' : '<p class="rtc-nt-warn">Server notifikasi belum aktif. Jalankan AktifkanNotifikasi() di Apps Script.</p>';
-    [['wali', 'Pengingat untuk Wali'], ['terapis', 'Pengingat untuk Terapis']].forEach(function (g) {
+    [['wali', 'Pengingat Wali', 'Jadwal terapi anak'], ['terapis', 'Pengingat Terapis', 'Jadwal mengajar terapis']].forEach(function (g) {
       var r = s.reminders[g[0]], p = 'nt-' + g[0] + '-';
-      h += '<h4>' + g[1] + '</h4>';
-      h += row('Sehari sebelumnya (H-1)', '', '<input type="time" id="' + p + 'h1t" value="' + r.h1.time + '" aria-label="Jam H-1">' + sw(p + 'h1', r.h1.on, 'H-1'));
-      h += row('Hari H', '', '<input type="time" id="' + p + 'dayt" value="' + r.dayof.time + '" aria-label="Jam hari H">' + sw(p + 'day', r.dayof.on, 'Hari H'));
-      h += row('Menjelang sesi', '', '<select id="' + p + 'befh" aria-label="Jam sebelum sesi">' + [1, 2, 3].map(function (n) { return '<option value="' + n + '"' + (r.before.hours === n ? ' selected' : '') + '>' + n + ' jam</option>'; }).join('') + '</select>' + sw(p + 'bef', r.before.on, 'Menjelang sesi'));
+      h += card(g[1], g[2],
+        row('H-1', 'Jadwal besok', timeSel(p + 'h1t', r.h1.time, 'Jam H-1') + sw(p + 'h1', r.h1.on, 'H-1')) +
+        row('Hari H', 'Jadwal hari ini', timeSel(p + 'dayt', r.dayof.time, 'Jam hari H') + sw(p + 'day', r.dayof.on, 'Hari H')) +
+        row('Menjelang sesi', 'Sebelum mulai', '<select id="' + p + 'befh" aria-label="Jam sebelum sesi">' + [1, 2, 3].map(function (n) { return '<option value="' + n + '"' + (r.before.hours === n ? ' selected' : '') + '>' + n + ' jam</option>'; }).join('') + '</select>' + sw(p + 'bef', r.before.on, 'Menjelang sesi')));
     });
-    h += '<h4>Notifikasi lain <small>(terkirim 1-2 menit)</small></h4>';
-    TYPES.forEach(function (t) { h += row(t[1], t[2], sw('nt-type-' + t[0], s.types[t[0]] !== false, t[1])); });
+    h += card('Notifikasi lainnya', 'Dikirim segera setelah kejadian', TYPES.map(function (t) { return row(t[1], 'Untuk ' + t[2].toLowerCase(), sw('nt-type-' + t[0], s.types[t[0]] !== false, t[1])); }).join(''));
     return h + '<div class="rtc-nt-save">' + btn('Simpan pengaturan', 'RTC_NOTIFY.save()') + '</div>';
   }
   function fill() { var box = document.getElementById('rtc-nt-form'); if (box && settings) box.innerHTML = formHtml(settings); }
@@ -230,6 +235,25 @@
     clearBadge();
     if (isManager() && settingsFor !== me()) fetchSettings().catch(function () {});   // disiapkan agar menu terbuka tanpa jeda
     autoSetup();
+  }
+
+  /* V89: sesudah aksi yang menghasilkan notifikasi, kirim segera TANPA membuat pengguna menunggu */
+  var flushing = false, again = false;
+  function flush() {
+    if (!STATE.token || !cfg().GAS_URL) return;
+    if (flushing) { again = true; return; }
+    flushing = true;
+    var done = function () { flushing = false; if (again) { again = false; flush(); } };
+    fetch(cfg().GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', keepalive: true,
+      body: JSON.stringify({ fn: 'pushFlush', payload: { token: STATE.token } }) }).then(done, done);
+  }
+  var baseCall = window.callServer;
+  if (typeof baseCall === 'function') {
+    window.callServer = function (fn) {
+      var pr = baseCall.apply(this, arguments);
+      pr.then(function (r) { if (r && r.pushPending) flush(); }, function () {});
+      return pr;
+    };
   }
 
   if ('serviceWorker' in navigator) {
