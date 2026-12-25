@@ -1182,7 +1182,8 @@
     function sideNavClass(active) { return 'rtc-side-item' + (active ? ' is-active' : ''); }
 
     function renderMainShell() {
-      if (window.RTC_NOTIFY) setTimeout(RTC_NOTIFY.afterShell, 1500);   // V87
+      if (window.RTC_NOTIFY) setTimeout(RTC_NOTIFY.afterShell, 1500);
+      if (window.RTC_INFO) setTimeout(RTC_INFO.afterShell, 600);   // V90   // V87
       const user = STATE.user;
       bootSnapSave_();
       const navItems = getNavItemsForRole(user.activeRole);
@@ -1586,8 +1587,10 @@
           case 'fees': await renderBillingView(container, 'fees'); break;
           case 'guardian_portal': await renderGuardianPortalView(container); break;
           case 'team': await renderTeamAndAuditView(container); break;
+          case 'info': await RTC_INFO.render(container); break;
           default: await renderDashboardView(container);
         }
+        if (window.RTC_INFO) RTC_INFO.banner();   // V90
       } catch (err) {
         if (staleSeq('tab', myRender) || tabAtStart !== STATE.activeTab) return;
         container.classList.remove('rtc-snap', 'rtc-pending'); clearTimeout(STATE._skelTimer);
