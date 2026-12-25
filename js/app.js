@@ -1110,6 +1110,7 @@
     // Logout wajib tanpa location.reload() (Aturan 10)
     async function logout() {
       const tok = STATE.token;
+      if (window.RTC_NOTIFY) RTC_NOTIFY.onLogout();   // V87: perangkat berhenti menerima notifikasi akun ini
       if (window.RTC_AVATAR) RTC_AVATAR.reset(true);   // keluar eksplisit: hapus salinan foto di perangkat ini
       Store.remove(APP_CONFIG.sessionKey); bootSnapClear_();
       STATE.token = '';
@@ -1181,6 +1182,7 @@
     function sideNavClass(active) { return 'rtc-side-item' + (active ? ' is-active' : ''); }
 
     function renderMainShell() {
+      if (window.RTC_NOTIFY) setTimeout(RTC_NOTIFY.afterShell, 1500);   // V87
       const user = STATE.user;
       bootSnapSave_();
       const navItems = getNavItemsForRole(user.activeRole);
@@ -1323,6 +1325,7 @@
           ${multi ? `<button onclick="closeModal(); openRoleSwitchModal()" class="rtc-acct-item"><i data-lucide="repeat" class="w-5 h-5"></i><span>Ganti Peran</span></button>` : ''}
           <button onclick="closeModal(); openAvatarEditor_()" class="rtc-acct-item"><i data-lucide="image-plus" class="w-5 h-5"></i><span>Ubah Foto Profil</span></button>
           <button onclick="closeModal(); refreshCurrentView()" class="rtc-acct-item"><i data-lucide="refresh-cw" class="w-5 h-5"></i><span>Muat Ulang Data</span></button>
+          ${(window.RTC_NOTIFY && RTC_NOTIFY.accountItemHtml()) || ''}
           ${(window.RTC_PWA && RTC_PWA.accountItemHtml()) || ''}
           <button onclick="closeModal(); openChangePasswordModal()" class="rtc-acct-item"><i data-lucide="key-round" class="w-5 h-5"></i><span>Ubah Kata Sandi</span></button>
           <button onclick="closeModal(); logout()" class="rtc-acct-item danger"><i data-lucide="log-out" class="w-5 h-5"></i><span>Keluar</span></button>

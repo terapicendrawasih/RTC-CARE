@@ -1,13 +1,13 @@
 /* ============================================================================
- * RTC CARE — Service Worker (V86)
+ * RTC CARE — Service Worker (V88)
  * Tujuan: syarat PWA + buka cepat + cangkang aplikasi tetap terbuka saat offline.
  * DATA KLINIS TIDAK PERNAH DISIMPAN DI SINI: permintaan ke Google Apps Script
  * (script.google.com) dan semua permintaan non-GET dilewatkan langsung ke jaringan.
  * Naikkan VERSION setiap rilis agar cache lama dibuang.
  * ============================================================================ */
-const VERSION = 'V86';
-// BUILD = token cache berkas; berbeda dari versi sebelumnya agar perangkat mengambil berkas V86
-const BUILD = 'V86';
+const VERSION = 'V88';
+// BUILD = token cache berkas; berbeda dari versi sebelumnya agar perangkat mengambil berkas V88
+const BUILD = 'V88';
 const CACHE = 'rtc-care-' + BUILD;
 const FONT_CACHE = 'rtc-care-fonts';
 const CORE = [
@@ -22,6 +22,8 @@ const CORE = [
   './css/combobox.css?v=' + BUILD,
   './css/ui78.css?v=' + BUILD,
   './css/ui79.css?v=' + BUILD,
+  './css/notify.css?v=' + BUILD,
+  './js/notify.js?v=' + BUILD,
   './js/config.js?v=' + BUILD,
   './js/icons.js?v=' + BUILD,
   './js/pwa.js?v=' + BUILD,
@@ -32,7 +34,8 @@ const CORE = [
   './icons/logo-mark-160.png',
   './icons/logo-mark-320.png',
   './icons/logo-512.png',
-  './icons/logo-apple-180.png'
+  './icons/logo-apple-180.png',
+  './icons/badge-96.png'
 ];
 
 self.addEventListener('install', function (event) {
@@ -114,4 +117,64 @@ self.addEventListener('fetch', function (event) {
 
   // 5) Berkas statis bernomor versi (?v=) / ikon / manifest: cache dulu, segarkan di belakang
   event.respondWith(staleWhileRevalidate(req, CACHE));
+});
+
+/* ================= V88: NOTIFIKASI (Web Push) =================
+   Push datang TANPA isi. Isi diambil dari server memakai kunci perangkat.
+   Setiap push WAJIB menampilkan notifikasi (iOS mencabut langganan bila tidak). */
+function pushConfig() {
+  return caches.open('rtc-push').then(function (c) { return c.match('./push-config'); })
+    .then(function (r) { return r ? r.json() : null; });
+}
+function pushFetch(conf) {
+  var ctl = new AbortController();
+  var timer = setTimeout(function () { ctl.abort(); }, 20000);
+  return fetch(conf.gas, {
+    method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', signal: ctl.signal,
+    body: JSON.stringify({ fn: 'pushPull', payload: { device_id: conf.id, device_key: conf.key } })
+  }).then(function (r) { return r.json(); }).then(function (j) {
+    clearTimeout(timer);
+    return (j && j.ok && j.result && j.result.data && j.result.data.items) || [];
+  });
+}
+function pushShow(title, body, tag, tab) {
+  return self.registration.showNotification(title, {
+    body: body, tag: tag, icon: './icons/logo-192.png', badge: './icons/badge-96.png', data: { tab: tab || 'dashboard' }
+  });
+}
+/* V88: angka pada ikon aplikasi (iOS 16.4+, Windows/macOS). Android menampilkan titik bawaan sendiri. */
+function pushBadge(add) {
+  if (!self.navigator || !self.navigator.setAppBadge) return Promise.resolve();
+  return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+    if (list.some(function (w) { return w.visibilityState === 'visible'; })) return;   // aplikasi sedang dilihat
+    return caches.open('rtc-push').then(function (c) {
+    return c.match('./badge').then(function (r) { return r ? r.text() : '0'; }).then(function (old) {
+      var n = (Number(old) || 0) + add;
+      return c.put('./badge', new Response(String(n))).then(function () { return self.navigator.setAppBadge(n); });
+    });
+    });
+  }).catch(function () {});
+}
+self.addEventListener('push', function (event) {
+  var generic = function () { return pushShow('RTC CARE', 'Ada pembaruan. Ketuk untuk membuka.', 'rtc-umum', 'dashboard'); };
+  event.waitUntil(
+    pushConfig().then(function (conf) { return conf ? pushFetch(conf) : []; }).then(function (items) {
+      if (!items.length) return generic().then(function () { return pushBadge(1); });
+      return Promise.all(items.map(function (m) { return pushShow(m.title, m.body, m.id, m.tab); }))
+        .then(function () { return pushBadge(items.length); });
+    }).catch(generic)
+  );
+});
+self.addEventListener('notificationclick', function (event) {
+  event.notification.close();
+  var tab = (event.notification.data && event.notification.data.tab) || 'dashboard';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+      if (list.length) {
+        list[0].postMessage({ type: 'RTC_OPEN_TAB', tab: tab });
+        return list[0].focus();
+      }
+      return self.clients.openWindow('./?tab=' + encodeURIComponent(tab));
+    })
+  );
 });
