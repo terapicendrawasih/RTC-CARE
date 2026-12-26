@@ -572,7 +572,7 @@
             <h3 class="text-base font-bold text-slate-900 mb-2">${escapeHtml(opts.title || 'Konfirmasi')}</h3>
             <p class="text-sm text-slate-600" style="white-space:pre-line">${escapeHtml(message)}</p>
             <div class="mt-5 grid grid-cols-2 gap-2">
-              <button type="button" data-act="no" class="py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700">Batal</button>
+              <button type="button" data-act="no" class="py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700">${escapeHtml(opts.cancelText || 'Batal')}</button>
               <button type="button" data-act="yes" class="py-2.5 rounded-xl text-sm font-semibold text-white ${opts.danger === false ? 'bg-slate-900' : 'bg-rose-600'}">${escapeHtml(opts.confirmText || 'Ya, Lanjutkan')}</button>
             </div>
           </div>`;
@@ -737,6 +737,7 @@
     }
 
     function closeModal() {
+      STATE.pendingDone = null;   // V96
       const bd = document.getElementById('modal-backdrop');
       bd.classList.add('hidden');
       bd.classList.remove('flex');
@@ -1113,6 +1114,7 @@
       if (window.RTC_NOTIFY) RTC_NOTIFY.onLogout();   // V87: perangkat berhenti menerima notifikasi akun ini
       if (window.RTC_AVATAR) RTC_AVATAR.reset(true);   // keluar eksplisit: hapus salinan foto di perangkat ini
       Store.remove(APP_CONFIG.sessionKey); bootSnapClear_();
+      try { Object.keys(localStorage).filter(k => k.indexOf('rtcDraft96:') === 0).forEach(k => localStorage.removeItem(k)); } catch (e) {}   // V96
       STATE.token = '';
       STATE.user = null;
       STATE.activeTab = 'dashboard';
@@ -3047,7 +3049,7 @@
     }
     function activationMessage_(r) {
       const base = location.origin + location.pathname.replace(/index\.html$/, '');
-      return 'Halo ' + (r.full_name || '') + ', berikut token aktivasi akun Portal Wali RTC CARE: ' + r.token + ' (berlaku 72 jam).\nBuka ' + base + ' lalu pilih "Aktivasi di sini", masukkan email ' + r.email + ' dan token tersebut, kemudian buat kata sandi Anda.';
+      return 'Halo ' + (r.full_name || '') + ', berikut token aktivasi akun ' + (r.is_employee ? 'Pegawai' : 'Portal Wali') + ' RTC CARE: ' + r.token + ' (berlaku 72 jam).\nBuka ' + base + ' lalu pilih "Aktivasi di sini", masukkan email ' + r.email + ' dan token tersebut, kemudian buat kata sandi Anda.';
     }
     function activationResultRowHtml_(r, i) {
       if (r.skipped) return `<div class="p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-600"><strong>${escapeHtml(r.full_name || r.email)}</strong> — dilewati: ${escapeHtml(r.skipped)}</div>`;
@@ -3067,7 +3069,7 @@
       STATE.lastActivation = ok;
       openModal(title, `
         <div class="space-y-3">
-          <p class="text-[11px] text-slate-600">Sampaikan token kepada wali secara aman. Token hanya ditampilkan sekarang; bila hilang, terbitkan ulang.</p>
+          <p class="text-[11px] text-slate-600">Sampaikan token kepada ${ok.some(r => r.is_employee) ? 'pegawai' : 'wali'} secara aman. Token hanya ditampilkan sekarang; bila hilang, terbitkan ulang.</p>
           ${ok.length > 1 ? `<button type="button" onclick="copyText_(STATE.lastActivation.map(r => r.full_name + ' (' + r.email + '): ' + r.token).join('\\n'))" class="rtc-touch-btn w-full px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">Salin semua token</button>` : ''}
           <div class="space-y-2">${results.map(activationResultRowHtml_).join('')}</div>
         </div>`, { size: 'lg' });
@@ -3659,11 +3661,11 @@
      * REKAM MEDIS KLINIS (ASESMEN AWAL 11 BUTIR KHUSUS TW, REVISI KOLOM & SOAP)
      * ========================================================================
      */
-    async function openClinicalDrawerModal(enrollmentId, patientName, serviceCode, section) {
+    async function openClinicalDrawerModal(enrollmentId, patientName, serviceCode, section, preRes) {
       // V66: pemanggilan dari daftar (tanpa argumen ke-4) selalu membuka hub 3 pilihan; refresh setelah simpan kembali ke bagian terakhir
       STATE.clinicalSection = (typeof section === 'string') ? section : '';
       openModal(`Rekam Klinis ${serviceCode} — ${patientName}`, '<div class="py-6 text-center text-xs text-slate-400">Memuat dokumen klinis...</div>', { size: 'xl' });
-      const res = await callServer('getClinicalRecordsByEnrollment', { token: STATE.token, enrollment_id: enrollmentId });
+      const res = preRes || await callServer('getClinicalRecordsByEnrollment', { token: STATE.token, enrollment_id: enrollmentId });
       if (!res || !res.success || !res.data) {
         document.getElementById('modal-body').innerHTML = `<p class="text-xs text-rose-600">${escapeHtml((res && res.message) || 'Gagal memuat.')}</p>`;
         return;
@@ -4414,6 +4416,7 @@
       });
       if (res && res.success) {
         showToast(res.message, 'success');
+        if (await afterAssessmentSaved96_(enrollmentId, !finalEl || finalEl.checked)) return;
         openClinicalDrawerModal(enrollmentId, patientName, serviceCode, STATE.clinicalSection);
       } else {
         showToast((res && res.message) || 'Gagal menyimpan asesmen 14 butir.', 'error');
@@ -4826,6 +4829,7 @@
       });
       if (res && res.success) {
         showToast(res.message, 'success');
+        if (await afterAssessmentSaved96_(enrollmentId, !finalEl || finalEl.checked)) return;
         openClinicalDrawerModal(enrollmentId, patientName, serviceCode, STATE.clinicalSection);
       } else {
         showToast((res && res.message) || 'Gagal menyimpan asesmen Terapi Wicara.', 'error');
@@ -4863,6 +4867,7 @@
       });
       if (res && res.success) {
         showToast(res.message, 'success');
+        if (await afterAssessmentSaved96_(enrollmentId, document.getElementById('soap-final') && document.getElementById('soap-final').checked)) return;
         openClinicalDrawerModal(enrollmentId, patientName, serviceCode, STATE.clinicalSection);
       } else {
         showToast((res && res.message) || 'Gagal menyimpan SOAP.', 'error');
@@ -5030,6 +5035,10 @@
         return;
       }
 
+      if (!sessionId && STATE.pendingDone && STATE.pendingDone.step === 'session') {   // V96
+        return submitSessionStep96_(STATE.pendingDone, { session_activity: actVal, patient_response: respVal, home_practice_tip: homeVal, submit_to_supervisor: submitSup });
+      }
+
       const res = await callServer('saveClinicalNoteAndParentSummary', {
         token: STATE.token,
         treatment_session_id: sessionId,
@@ -5151,6 +5160,7 @@
       if (!a) return;
       const role = STATE.user.activeRole;
       const canAct = (role === 'admin' || role === 'owner' || role === 'terapis') && a.status !== 'cancelled';
+      STATE.apptById = STATE.apptById || {}; STATE.apptById[a.id] = a;
       openModal('Detail Jadwal', `
         <div class="space-y-3">
           <div>
@@ -5272,6 +5282,7 @@
 
     function apptCardHtml_(a, role, showPatient) {
       const canAct = (role === 'admin' || role === 'owner' || role === 'terapis') && a.status !== 'cancelled';
+      STATE.apptById = STATE.apptById || {}; STATE.apptById[a.id] = a;
       return `
         <div class="saas-card p-3">
           <div class="flex flex-wrap items-center gap-1.5">
@@ -5752,7 +5763,116 @@
       }
     }
 
+    /* ===== V96: portal Terapis - Selesai (Hadir) langsung mengisi rekam klinis ===== */
+    function findAppt96_(id) {
+      return (STATE.apptById && STATE.apptById[id]) || (STATE.latestAppts || []).find(x => String(x.id) === String(id)) || null;
+    }
+    function draftKey96_(c) { return 'rtcDraft96:' + ((STATE.user && (STATE.user.id || STATE.user.userId || STATE.user.email)) || '') + ':' + c.appointmentId + ':' + c.step; }
+    function bindDraft96_(c) {
+      const body = document.getElementById('modal-body');
+      if (!body) return;
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(draftKey96_(c)) || 'null'); } catch (e) { /* abaikan */ }
+      if (saved) Object.keys(saved).forEach(id => { const el = document.getElementById(id); if (el && saved[id]) el.value = saved[id]; });
+      if (body.__draft96) return;
+      body.__draft96 = true;
+      body.addEventListener('input', () => {
+        const cur = STATE.pendingDone;
+        if (!cur) return;
+        const vals = {};
+        body.querySelectorAll('textarea[id^="cn-"], textarea[id*="assess-1"], input[id*="assess-1"]:not([type="checkbox"])').forEach(el => { vals[el.id] = el.value; });
+        if (!Object.keys(vals).length) return;
+        try { localStorage.setItem(draftKey96_(cur), JSON.stringify(vals)); } catch (e) { /* abaikan */ }
+      });
+    }
+    function clearDraft96_(c) { try { localStorage.removeItem(draftKey96_(c)); } catch (e) { /* abaikan */ } }
+    function banner96_(text) {
+      const body = document.getElementById('modal-body');
+      if (body) body.insertAdjacentHTML('afterbegin', `<div class="mb-3 text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">${escapeHtml(text)}</div>`);
+    }
+    function openSessionStep96_(c) {
+      c.step = 'session';
+      openSessionNoteForm('', c.enrollmentId, c.patientName, c.serviceCode);
+      banner96_('Jadwal baru berstatus selesai setelah catatan ini disimpan.');
+      bindDraft96_(c);
+    }
+    async function startCompletion96_(a) {
+      const c = { appointmentId: a.id, enrollmentId: a.enrollment_id, patientName: a.patient_name || '', serviceCode: a.service_code || '', isAssessment: !!a.is_assessment, step: '' };
+      const title = `Rekam Klinis ${c.serviceCode} — ${c.patientName}`;
+      openModal(title, '<div class="py-6 text-center text-xs text-slate-400">Memuat rekam klinis...</div>', { size: 'xl' });
+      STATE.pendingDone = c;
+      let res = null;
+      try { res = await callServer('getClinicalRecordsByEnrollment', { token: STATE.token, enrollment_id: c.enrollmentId }); }
+      catch (err) { res = { success: false, message: err && err.message }; }
+      if (STATE.pendingDone !== c) return;   // pop up ditutup saat memuat
+      if (!res || !res.success || !res.data) { closeModal(); showToast((res && res.message) || 'Gagal memuat rekam klinis.', 'error'); return; }
+      const d = res.data;
+      const asm = (d.assessments && d.assessments[0]) || null;
+      const isFinal = !!asm && String(asm.status || '').toLowerCase() === 'final';
+      const flow = !!(d.flowGate && d.flowGate.is_v64_flow);
+      STATE.legacyRec = STATE.legacyRec || {};
+      STATE.legacyRec[c.enrollmentId] = d.legacyRecord || null;
+      if (c.isAssessment && isFinal) {
+        closeModal();
+        if (await confirmDialog('Form Asesmen sudah tersimpan final. Tandai tindakan asesmen ini SELESAI?', { confirmText: 'Tandai Selesai', danger: false })) await completeOnly96_(c);
+        return;
+      }
+      if (c.isAssessment || (flow && !asm)) {
+        c.step = 'assessment';
+        await openClinicalDrawerModal(c.enrollmentId, c.patientName, c.serviceCode, 'assess', res);
+        if (STATE.pendingDone !== c) return;
+        banner96_(c.isAssessment ? 'Jadwal baru berstatus selesai setelah Form Asesmen disimpan sebagai FINAL. Draf tidak mengubah status.'
+          : 'Pasien baru: isi Form Asesmen dulu, lalu lanjut ke Catatan Sesi.');
+        bindDraft96_(c);
+        return;
+      }
+      openSessionStep96_(c);
+    }
+    async function completeOnly96_(c) {
+      const res = await callServer('updateAppointmentStatusAndAttendance', { token: STATE.token, appointment_id: c.appointmentId, status: 'completed', reason: 'Tindakan asesmen awal terlaksana' });
+      showToast((res && res.message) || 'Status diperbarui.', res && res.success ? 'success' : 'error');
+      if (STATE.cache && STATE.cache.clear) STATE.cache.clear();
+      renderActiveTabContent();
+      return !!(res && res.success);
+    }
+    // Dipakai form asesmen (TW / SI-OT / SOAP) setelah berhasil disimpan
+    async function afterAssessmentSaved96_(enrollmentId, finalized) {
+      const c = STATE.pendingDone;
+      if (!c || c.step !== 'assessment' || String(c.enrollmentId) !== String(enrollmentId)) return false;
+      clearDraft96_(c);
+      if (!c.isAssessment) { openSessionStep96_(c); return true; }
+      if (!finalized) { showToast('Draf tersimpan. Status jadwal tetap terjadwal sampai asesmen disimpan final.', 'warning'); closeModal(); renderActiveTabContent(); return true; }
+      closeModal();
+      await completeOnly96_(c);
+      return true;
+    }
+    async function submitSessionStep96_(c, report) {
+      const btn = document.querySelector('#modal-body button[type="submit"]');
+      if (btn) { if (btn.disabled) return; btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+      let res = null;
+      try { res = await callServer('completeAppointmentWithReport', { token: STATE.token, appointment_id: c.appointmentId, report: report }); }
+      catch (err) { res = { success: false, message: err && err.message }; }
+      if (!res || !res.success) {
+        if (btn) { btn.disabled = false; btn.textContent = 'Simpan Catatan Sesi'; }
+        showToast((res && res.message) || 'Gagal menyimpan.', 'error');
+        return;
+      }
+      const saved = !res.data || res.data.note_saved !== false;
+      if (saved) clearDraft96_(c);
+      if (STATE.cache && STATE.cache.clear) STATE.cache.clear();
+      closeModal();
+      showToast(res.message, saved ? 'success' : 'warning');
+      if (res.data && res.data.package_warning) showToast(res.data.package_warning, 'warning');
+      renderActiveTabContent();
+      if (saved && await confirmDialog('Isi Evaluasi Berkala sekarang? (opsional)', { confirmText: 'Isi Evaluasi', cancelText: 'Nanti', danger: false })) {
+        await openClinicalDrawerModal(c.enrollmentId, c.patientName, c.serviceCode, 'evals');
+        openPeriodicEvaluationModal();
+      }
+    }
+
     async function markAppointmentCompleted(appointmentId, isAssessment) {
+      const appt96 = findAppt96_(appointmentId);
+      if (STATE.user && STATE.user.activeRole === 'terapis' && appt96 && appt96.enrollment_id) return startCompletion96_(appt96);
       const msg = isAssessment
         ? 'Tandai tindakan ASESMEN AWAL ini SELESAI? Sistem mencatat sesi asesmen, menghitung fee Terapis sesuai layanan (sama dengan fee sesi terapi layanan tersebut), dan membuka pembelian paket terapi. Sesi paket TIDAK dipotong.'
         : 'Tandai sesi ini SELESAI? Sistem akan mencatat Treatment Session, memotong 1 sesi paket aktif, dan menghitung fee Terapis aktual.';
@@ -7717,6 +7837,12 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
       const isOwner = STATE.user.activeRole === 'owner';
       const isSelf = STATE.user && emp.user_id && STATE.user.id === emp.user_id;
       const isEmpInactive = String(emp.status).toLowerCase() === 'inactive' || !emp.is_employee_active;
+      // V94: aktivasi ulang & reset password (data sudah dimuat bersama daftar, tanpa panggilan tambahan)
+      const roles = emp.roles || [];
+      const canAccount = !isSelf && !isEmpInactive && (isOwner || (!roles.includes('owner') && !roles.includes('admin')
+        && (roles.includes('terapis') || (!emp.user_id && /terapis/i.test(emp.position || '')))));
+      const isPending = !emp.user_id || String(emp.status).toLowerCase() === 'pending_activation';
+      const reissueLabel = emp.user_id ? 'Buat Ulang Tautan/Token Aktivasi' : 'Buat Login & Token Aktivasi';
       openModal('Detail Pegawai', `
         <div class="space-y-3">
           <div class="flex items-center gap-3">
@@ -7733,7 +7859,12 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
             <div>Jabatan: <strong>${escapeHtml(emp.position || '-')}</strong></div>
             <div>Layanan Aktif: <strong>${escapeHtml(emp.active_service_name || '-')}</strong></div>
           </div>
+          ${canAccount && isPending ? `
+          <button type="button" id="btn-emp-reissue" onclick="handleReissueEmployeeActivation(${jsq(emp.employee_id)}, ${jsq(emp.full_name)}, ${jsq(reissueLabel)})" class="rtc-touch-btn w-full px-3 py-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold">${escapeHtml(reissueLabel)}</button>
+          <p class="text-[11px] text-slate-500">${emp.user_id ? 'Pegawai menunggu aktivasi: terbitkan token baru (berlaku 72 jam); token lama tidak berlaku lagi.' : 'Pegawai belum punya login: buat login dan terbitkan token aktivasi.'}</p>` : ''}
           <div class="grid grid-cols-2 gap-2">
+            ${canAccount && emp.user_id ? `
+              <button type="button" onclick="openResetEmployeePasswordModal(${jsq(emp.employee_id)}, ${jsq(emp.full_name)}, ${jsq(emp.email)})" class="rtc-touch-btn px-2.5 py-2 border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold rounded-lg">Reset Password</button>` : ''}
             ${(isOwner || (emp.roles || []).includes('terapis')) ? `
               <button onclick="openEditEmployeeModal('${emp.employee_id}', ${jsq(emp.full_name)}, ${jsq(emp.phone || '')}, ${jsq(emp.position || '')}, ${jsq(emp.email || '')}, ${jsq((emp.roles || [])[0] || 'terapis')})" class="rtc-touch-btn px-2.5 py-2 border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold rounded-lg">Edit Pegawai</button>` : ''}
             ${isOwner && emp.user_id ? `
@@ -7748,6 +7879,57 @@ Paket tidak akan lagi muncul saat pembelian paket enrollment baru, sedangkan riw
       refreshIcons();
       const mb = document.getElementById('modal-body');
       if (window.RTC_AVATAR && mb) RTC_AVATAR.hydrateList(mb);
+    }
+    async function handleReissueEmployeeActivation(employeeId, fullName, label) {
+      const btn = document.getElementById('btn-emp-reissue');
+      if (btn) { if (btn.disabled) return; btn.disabled = true; btn.textContent = 'Memproses...'; }
+      let res = null;
+      try { res = await callServer('regenerateEmployeeActivation', { token: STATE.token, employee_id: employeeId, send_email: true }); }
+      catch (err) { res = { success: false, message: err && err.message }; }
+      if (res && res.success) {
+        if (STATE.cache && typeof STATE.cache.clear === 'function') STATE.cache.clear();
+        showToast(res.message, 'success');
+        showActivationResults_([res.data], 'Token Aktivasi Baru — ' + (fullName || ''));
+        renderActiveTabContent();
+      } else {
+        if (btn) { btn.disabled = false; btn.textContent = label; }
+        showToast((res && res.message) || 'Gagal menerbitkan token aktivasi.', 'error');
+      }
+    }
+    function openResetEmployeePasswordModal(employeeId, fullName, email) {
+      openModal('Reset Password Akun Pegawai', `
+        <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 mb-3">
+          Pegawai: <strong>${escapeHtml(fullName || '-')}</strong> (${escapeHtml(email || '-')}). Kosongkan password baru untuk membuat password sementara otomatis. Sesi login lama akan dikeluarkan.
+        </div>
+        <form onsubmit="handleResetEmployeePasswordSubmit(event, ${jsq(employeeId)})" class="space-y-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Password Baru (Opsional, min. 8 karakter)</label>
+            <input type="text" id="reset-emp-password" minlength="8" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Kosongkan untuk generate otomatis" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200" />
+          </div>
+          <button type="submit" id="btn-emp-reset" class="w-full py-2.5 bg-slate-900 text-white text-xs font-semibold rounded-xl">Simpan & Reset Password</button>
+        </form>`);
+    }
+    async function handleResetEmployeePasswordSubmit(e, employeeId) {
+      e.preventDefault();
+      const btn = document.getElementById('btn-emp-reset');
+      if (btn) { if (btn.disabled) return; btn.disabled = true; btn.textContent = 'Memproses...'; }
+      let res = null;
+      try { res = await callServer('resetEmployeePassword', { token: STATE.token, employee_id: employeeId, new_password: document.getElementById('reset-emp-password').value.trim() }); }
+      catch (err) { res = { success: false, message: err && err.message }; }
+      if (res && res.success) {
+        showToast(res.message, 'success');
+        openModal('Password Baru Akun Pegawai', `
+          <div class="space-y-3 text-xs text-slate-700">
+            <p>Password untuk <strong class="break-all">${escapeHtml((res.data && res.data.email) || '')}</strong> telah diperbarui dan akun aktif.</p>
+            <div class="p-3 rounded-xl bg-slate-100 border border-slate-200 font-mono text-sm font-bold text-slate-900 select-all break-all">${escapeHtml((res.data && res.data.temp_password) || '')}</div>
+            <button type="button" onclick="copyText_(${jsq((res.data && res.data.temp_password) || '')})" class="rtc-touch-btn w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700">Salin Password</button>
+            <p class="text-[11px] text-slate-500">Sampaikan secara aman. Password hanya ditampilkan sekarang.</p>
+          </div>`);
+        renderActiveTabContent();
+      } else {
+        if (btn) { btn.disabled = false; btn.textContent = 'Simpan & Reset Password'; }
+        showToast((res && res.message) || 'Gagal mereset password pegawai.', 'error');
+      }
     }
     function toggleAuditPanel() {
       STATE.auditOpen = !STATE.auditOpen;
@@ -8708,7 +8890,10 @@ const RTC_STANDARD_POSITIONS = [
               <label for="admin-detail-month" class="text-xs font-semibold text-slate-700">Bulan:</label>
               <select id="admin-detail-month" onchange="setAdminDetailMonth(this.value)" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white font-semibold text-slate-800">${opts}</select>
             </div>
-            <button type="button" onclick="openAdminDayForm('${escapeHtml(st.empId)}', '')" class="px-3 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg">+ Koreksi Hari</button>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="exportAdminDetailPdf()" class="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg">Ekspor PDF Rincian</button>
+              <button type="button" onclick="openAdminDayForm('${escapeHtml(st.empId)}', '')" class="px-3 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg">+ Koreksi Hari</button>
+            </div>
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
             ${card('Gaji Pokok', formatRupiah(sum.base), ym === 'ALL' ? 'seluruh bulan' : '1x per bulan')}
@@ -8719,6 +8904,85 @@ const RTC_STANDARD_POSITIONS = [
           <p class="text-[11px] text-slate-500">Hari hadir terdeteksi otomatis dari layanan yang diselesaikan. Jam kerja = layanan pertama s.d. terakhir; lembur per jam mulai jam kerja ke-${freeH + 1}. Gunakan <em>Ubah</em> / <em>+ Koreksi Hari</em> bila perlu.</p>
           ${daysHtml}
         </div>`;
+    }
+
+    // V96: PDF Rincian Fee Admin - susunan sama dengan Rincian Fee Terapis
+    function exportAdminDetailPdf() {
+      const st = STATE.adminDetail || {};
+      const tr = (STATE.latestTherapistRecap || []).find(r => String(r.employee_id) === String(st.empId));
+      if (!tr) return;
+      const all = Array.isArray(tr.admin_months) ? tr.admin_months : [];
+      const ym = st.ym || 'ALL';
+      const months = (ym === 'ALL' ? all.slice() : all.filter(m => m.year_month === ym)).sort((a, b) => a.year_month.localeCompare(b.year_month));
+      const periodTitle = ym === 'ALL' ? 'Semua Bulan (Akumulasi Keseluruhan)' : `${months[0] ? months[0].month_label : ym} (${ym})`;
+      const th_ = 'padding:6px 8px;border-bottom:1px solid #cbd5e1;background:#f1f5f9;color:#475569;font-size:11px;text-align:';
+      const td_ = 'padding:6px 8px;border-bottom:1px solid #e2e8f0;font-size:12px;';
+      const dLong_ = ymd => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
+        if (!m) return escapeHtml(String(ymd || '-'));
+        const dt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+        return DAY_ID_[dt.getUTCDay()] + ', ' + (+m[3]) + ' ' + MON_ID_[+m[2] - 1] + ' ' + m[1];
+      };
+      const n_ = v => Number(v) || 0;
+      const sumOf = k => months.reduce((t, m) => t + n_(m[k]), 0);
+      const base = sumOf('base'), att = sumOf('attendance_total'), ot = sumOf('ot_total'), total = sumOf('total');
+      const days = sumOf('attendance_days'), otH = sumOf('ot_hours');
+      const box = (label, val, green) => `<div style="flex:1;min-width:110px;border:1px solid ${green ? '#a7f3d0;background:#ecfdf5' : '#e2e8f0'};border-radius:8px;padding:8px 10px;"><div style="font-size:11px;color:${green ? '#047857' : '#64748b'};">${label}</div><div style="font-size:15px;font-weight:700;${green ? 'color:#047857;' : ''}">${val}</div></div>`;
+      const blocksHtml = months.length === 0
+        ? '<p style="padding:14px;text-align:center;color:#64748b;font-size:12px;border:1px solid #e2e8f0;border-radius:8px;">Belum ada data pada periode ini.</p>'
+        : months.map(m => {
+          const list = (m.days || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+          const rows = list.map((d, i) => {
+            const unit = d.weekend ? n_(m.att_unit_weekend) : n_(m.att_unit_weekday);
+            const fee = d.present ? unit + n_(d.ot_hours) * n_(m.ot_unit) : 0;
+            const notes = [d.weekend ? 'Weekend' : 'Weekday'];
+            if (d.present && d.ot_hours > 0) notes.push('Lembur ' + d.ot_hours + ' jam (' + formatRupiah(n_(d.ot_hours) * n_(m.ot_unit)) + ')');
+            if (d.source === 'MANUAL') notes.push('Dikoreksi');
+            if (!d.present) notes.push('Tidak dihitung');
+            return `<tr><td style="${td_}text-align:center;color:#64748b;">${i + 1}</td><td style="${td_}font-weight:600;">${dLong_(d.date)}</td><td style="${td_}color:#475569;">${d.start ? escapeHtml(d.start + '–' + d.end) : '-'}</td><td style="${td_}">${escapeHtml(notes.join(' • '))}</td><td style="${td_}text-align:right;font-weight:600;">${formatRupiah(fee)}</td></tr>`;
+          }).join('');
+          return `
+          <div style="margin:0 0 14px;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:8px 10px;background:#f8fafc;border-bottom:1px solid #cbd5e1;">
+              <div><div style="font-weight:700;font-size:13px;">${escapeHtml(m.month_label)}</div>
+                <div style="font-size:11px;color:#64748b;margin-top:2px;">Gaji Pokok ${formatRupiah(m.base)} &nbsp;|&nbsp; Kehadiran ${formatRupiah(m.attendance_total)} &nbsp;|&nbsp; Over Time ${formatRupiah(m.ot_total)}</div></div>
+              <div style="text-align:right;white-space:nowrap;"><div style="font-weight:700;font-size:13px;color:#047857;">${formatRupiah(m.total)}</div><div style="font-size:11px;color:#64748b;">${n_(m.attendance_days)} hari hadir</div></div>
+            </div>
+            <table style="width:100%;border-collapse:collapse;table-layout:fixed;">
+              <thead><tr><th style="${th_}center;width:34px;">No</th><th style="${th_}left;width:34%;">Tanggal</th><th style="${th_}left;width:78px;">Jam</th><th style="${th_}left;">Keterangan</th><th style="${th_}right;width:96px;">Fee</th></tr></thead>
+              <tbody>${rows || `<tr><td colspan="5" style="${td_}color:#64748b;text-align:center;">Belum ada hari kerja tercatat.</td></tr>`}</tbody>
+            </table>
+          </div>`;
+        }).join('');
+      const printHtml = `
+        <!doctype html>
+        <html>
+        <head>
+          <meta charset="utf-8" />
+          <title>Rincian Fee Admin — ${escapeHtml(tr.full_name)}</title>
+        </head>
+        <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#0f172a;margin:16px;">
+          <div style="border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px;">
+            <h1 style="margin:0;font-size:18px;">Rincian Fee Admin</h1>
+            <div style="font-size:12px;color:#475569;margin-top:3px;">RTC CARE — Home Therapy Cendrawasih</div>
+          </div>
+          <table style="width:100%;border-collapse:collapse;margin-bottom:12px;font-size:12px;">
+            <tr><td style="padding:2px 0;color:#64748b;width:90px;">Admin</td><td style="padding:2px 0;font-weight:700;">${escapeHtml(tr.full_name)}</td></tr>
+            <tr><td style="padding:2px 0;color:#64748b;">Periode</td><td style="padding:2px 0;font-weight:700;">${escapeHtml(periodTitle)}</td></tr>
+            <tr><td style="padding:2px 0;color:#64748b;">Dicetak</td><td style="padding:2px 0;">${escapeHtml(fmtWibLong_(new Date().toISOString()))}</td></tr>
+          </table>
+          <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
+            ${box('Gaji Pokok', formatRupiah(base))}
+            ${box('Kehadiran (' + days + ' hari)', formatRupiah(att))}
+            ${box('Over Time (' + otH + ' jam)', formatRupiah(ot))}
+            ${box('Total Fee', formatRupiah(total), true)}
+          </div>
+          ${blocksHtml}
+          <div style="display:flex;justify-content:space-between;font-weight:700;font-size:14px;border-top:2px solid #0f172a;padding-top:8px;margin-top:6px;"><span>TOTAL FEE</span><span>${formatRupiah(total)}</span></div>
+        </body>
+        </html>
+      `;
+      openPrintSheet('Rincian Fee Admin — ' + (tr.full_name || ''), printHtml, 'rincian-fee-admin');
     }
 
     function setAdminDetailMonth(ym) {

@@ -1,4 +1,4 @@
-/* RTC CARE V93 — menu Informasi, banner, pop-up, penampil gambar/PDF */
+/* RTC CARE V96 — menu Informasi, banner, pop-up, penampil gambar/PDF */
 (function () {
   let data = null, uid = '', at = 0, filter = 'semua';
   const files = new Map(), E = s => escapeHtml(String(s || ''));
