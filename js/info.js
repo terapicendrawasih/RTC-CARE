@@ -1,4 +1,4 @@
-/* RTC CARE V92 — menu Informasi, banner, pop-up, penampil gambar/PDF */
+/* RTC CARE V93 — menu Informasi, banner, pop-up, penampil gambar/PDF */
 (function () {
   let data = null, uid = '', at = 0, filter = 'semua';
   const files = new Map(), E = s => escapeHtml(String(s || ''));
@@ -84,24 +84,23 @@
     b.onclick = () => view(i);
     if (i.mime !== 'application/pdf') file(i).then(x => { b.innerHTML = `<img src="${x.url}" alt="Perbesar gambar">`; }).catch(() => {});
   }
+  let popBusy = false;
   function popup() {
     const i = data.items.find(x => x.status === 'aktif' && onPop(x));
-    const k = 'rtc_info_pop_' + who();
-    if (!i || data.manage || $('.rtc-info-pop') || ls(k) === data.today + i.id) return;
+    const k = 'rtc_info_pop_' + who(), mark = i && data.today + i.id;
+    if (!i || data.manage || popBusy || $('.rtc-info-pop') || ls(k) === mark) return;
+    popBusy = true;
+    const u = who();
     const show = x => {
-      ls(k, data.today + i.id);
-      const o = overlay('rtc-info-pop', `<div class="rtc-info-card">${x ? `<img src="${x.url}" alt="${E(i.title)}">` : ''}<button data-x aria-label="Tutup">✕</button><div><h2>${E(i.title)}</h2><p>${E(i.body)}</p></div><span class="rtc-info-bar"></span></div>`);
-      const card = $('.rtc-info-card', o), bar = $('.rtc-info-bar', o);
-      let left = 3000, t0 = 0, tm = 0;
-      const run = () => { clearTimeout(tm); t0 = Date.now(); bar.style.animationPlayState = 'running'; tm = setTimeout(o.close, left); };
-      const hold = () => { clearTimeout(tm); left = Math.max(600, left - (Date.now() - t0)); bar.style.animationPlayState = 'paused'; };
-      card.onpointerdown = hold; card.onpointerup = card.onpointercancel = run;
+      popBusy = false;
+      if (!STATE.user || who() !== u || $('.rtc-info-pop')) return;
+      ls(k, mark);   // sekali per hari per akun di perangkat ini
+      const o = overlay('rtc-info-pop', `<div class="rtc-info-card">${x ? `<img src="${x.url}" alt="${E(i.title)}">` : ''}<button data-x aria-label="Tutup">✕</button><div><h2>${E(i.title)}</h2><p>${E(i.body)}</p></div></div>`);
       const img = $('img', o);
       if (img) img.onclick = () => { o.close(); view(i); };
-      const close = o.close; o.close = () => { clearTimeout(tm); close(); }; $('[data-x]', o).onclick = o.close;
-      run();
     };
-    if (i.has_file) file(i).then(x => { const im = new Image(); im.onload = () => show(x); im.src = x.url; }).catch(() => {}); else show(null);
+    if (!i.has_file) return show(null);
+    file(i).then(x => { const im = new Image(); im.onload = () => show(x); im.onerror = () => { popBusy = false; }; im.src = x.url; }).catch(() => { popBusy = false; });
   }
   function banner() {
     const c = document.getElementById('main-content');

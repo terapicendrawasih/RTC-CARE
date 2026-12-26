@@ -25,7 +25,6 @@
 .rtc-info-pop{display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,.7);padding:24px}
 .rtc-info-card{position:relative;width:100%;max-width:380px;max-height:86vh;overflow:auto;background:#fff;border-radius:24px;animation:rtcPop .35s ease-out}.rtc-info-card>img{width:100%;max-height:56vh;object-fit:contain;background:#f1f5f9}
 .rtc-info-card>div{padding:6px 20px 18px}.rtc-info-card [data-x]{position:absolute;top:10px;right:10px;box-shadow:0 2px 8px rgba(0,0,0,.25)}
-.rtc-info-bar{display:block;height:4px;background:#059669;animation:rtcBar 3s linear forwards}
 .rtc-info-form{display:flex;flex-direction:column;gap:12px;text-align:left}.rtc-info-form label,.rtc-info-form legend{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;min-width:0}.rtc-info-form fieldset{border:0;padding:0;margin:0;min-width:0}.rtc-info-form legend{margin-bottom:4px}
 .rtc-info-form input:not([type=checkbox]):not([type=radio]):not([type=file]),.rtc-info-form textarea{display:block;width:100%;min-width:0;box-sizing:border-box;min-height:44px;border:1px solid #cbd5e1;border-radius:10px;padding:8px 10px;font-size:16px;background:#fff;color:#0f172a}
 .rtc-info-form input[type=date]{-webkit-appearance:none;appearance:none;text-align:left}.rtc-info-form input::-webkit-date-and-time-value{text-align:left}
@@ -37,5 +36,5 @@
 .rtc-info-form .chk{flex-direction:row;align-items:center;gap:10px;min-height:44px}.rtc-info-form .chk input{width:20px;height:20px;flex:none;accent-color:#047857}.rtc-info-form .chk b,.rtc-info-form .chk small{display:block}.rtc-info-form .chk small{font-weight:400;color:#475569}
 .rtc-info-form .btns{display:flex;gap:8px}.rtc-info-form .btns button{flex:1;min-height:48px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#0f172a;font-weight:600}
 .rtc-info-form .btns button.pri{background:#047857;border-color:#047857;color:#fff}.rtc-info-form .btns button:disabled{opacity:.45}
-@keyframes rtcPop{from{transform:translateY(24px) scale(.94);opacity:0}}@keyframes rtcBar{from{width:100%}to{width:0}}
+@keyframes rtcPop{from{transform:translateY(24px) scale(.94);opacity:0}}
 @media(prefers-reduced-motion:reduce){.rtc-info-card{animation:none}}
