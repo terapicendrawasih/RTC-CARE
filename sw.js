@@ -1,13 +1,13 @@
 /* ============================================================================
- * RTC CARE — Service Worker (V96)
+ * RTC CARE — Service Worker (V97)
  * Tujuan: syarat PWA + buka cepat + cangkang aplikasi tetap terbuka saat offline.
  * DATA KLINIS TIDAK PERNAH DISIMPAN DI SINI: permintaan ke Google Apps Script
  * (script.google.com) dan semua permintaan non-GET dilewatkan langsung ke jaringan.
  * Naikkan VERSION setiap rilis agar cache lama dibuang.
  * ============================================================================ */
-const VERSION = 'V96';
-// BUILD = token cache berkas; berbeda dari versi sebelumnya agar perangkat mengambil berkas V96
-const BUILD = 'V96';
+const VERSION = 'V97';
+// BUILD = token cache berkas; berbeda dari versi sebelumnya agar perangkat mengambil berkas V97
+const BUILD = 'V97';
 const CACHE = 'rtc-care-' + BUILD;
 const FONT_CACHE = 'rtc-care-fonts';
 const CORE = [
@@ -166,6 +166,19 @@ self.addEventListener('push', function (event) {
         .then(function () { return pushBadge(items.length); });
     }).catch(generic)
   );
+});
+/* V97: browser mengganti langganan push -> daftarkan alamat baru tanpa campur tangan pengguna */
+self.addEventListener('pushsubscriptionchange', function (event) {
+  event.waitUntil(pushConfig().then(function (conf) {
+    if (!conf) return;
+    var old = event.oldSubscription;
+    var next = event.newSubscription ? Promise.resolve(event.newSubscription)
+      : (old ? self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: old.options.applicationServerKey }) : Promise.resolve(null));
+    return next.then(function (sub) {
+      return sub && fetch(conf.gas, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow',
+        body: JSON.stringify({ fn: 'pushRotate', payload: { device_id: conf.id, device_key: conf.key, endpoint: sub.endpoint } }) });
+    });
+  }).catch(function () {}));
 });
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();

@@ -1,7 +1,7 @@
 /* RTC CARE V89 — Notifikasi (Web Push): aktif/mati per perangkat, pengaturan Owner/Admin, ajakan otomatis per versi. */
 (function () {
   'use strict';
-  var VER = 'V89';
+  var VER = 'V97';
   var LS = 'rtc_push_device', LS_OFF = 'rtc_push_off', LS_OUT = 'rtc_push_logout', LS_INTRO = 'rtc_push_intro', LS_LATER = 'rtc_push_later';
   var CFG_CACHE = 'rtc-push';          // dibaca service worker (tidak ikut terhapus saat ganti versi)
   var publicKey = '', synced = '', introTimer = 0;
@@ -38,25 +38,34 @@
     try { if (window.caches) caches.open(CFG_CACHE).then(function (c) { return c.delete('./badge'); }).catch(function () {}); } catch (e) {}
   }
 
+  /* V97: panggilan latar (tanpa bilah progres, tanpa mengunci tombol, tanpa membuang cache baca) */
+  function post(fn, payload) {
+    return fetch(cfg().GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', body: JSON.stringify({ fn: fn, payload: payload }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (!j || !j.ok) throw new Error((j && j.error) || 'Server tidak merespons.'); return j.result; });
+  }
   function loadKey() {
     if (publicKey) return Promise.resolve(publicKey);
-    return callServer('pushPublicKey', { token: STATE.token }, { quiet: true }).then(function (r) {
+    return post('pushPublicKey', { token: STATE.token }).then(function (r) {
       if (!r || !r.success) throw new Error((r && r.message) || 'Server notifikasi belum siap.');
       publicKey = r.data.publicKey;
       return publicKey;
     });
   }
   function register() {
+    var token = STATE.token, who = me();
     return Promise.all([navigator.serviceWorker.ready, loadKey()]).then(function (a) {
       var reg = a[0];
       return reg.pushManager.getSubscription().then(function (sub) {
         return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toKey(a[1]) });
       });
     }).then(function (sub) {
-      return callServer('pushSubscribe', { token: STATE.token, endpoint: sub.endpoint, user_agent: navigator.userAgent });
+      var old = read();
+      return post('pushSubscribe', { token: token, endpoint: sub.endpoint, user_agent: navigator.userAgent, device_key: old ? old.key : '' });
     }).then(function (r) {
       if (!r || !r.success) throw new Error((r && r.message) || 'Gagal mendaftarkan perangkat.');
-      var dev = { id: r.data.deviceId, key: r.data.deviceKey, user: me() };
+      if (STATE.token !== token) return;          // sudah keluar saat proses berjalan
+      var dev = { id: r.data.deviceId, key: r.data.deviceKey, user: who, ver: VER, at: Date.now() };
       set(LS, JSON.stringify(dev)); set(LS_OFF, null); set(LS_OUT, null);
       return saveForWorker(dev);
     });
@@ -203,18 +212,22 @@
       openModal('Pembaruan ' + VER + ': Notifikasi', '<div class="rtc-nt">' + body + btn('Nanti', 'RTC_NOTIFY.later()', 'ghost') + '</div>');
     }).catch(function () {});
   }
+  /* V97: daftarkan ulang bila akun/versi berganti atau sudah lewat 6 jam (memulihkan perangkat yang dinonaktifkan server) */
+  function resync() {
+    if (!ready() || !supported() || get(LS_OFF) || Notification.permission !== 'granted') return;
+    var dev = read(), stamp = me() + '|' + VER;
+    if (dev && dev.user === me() && dev.ver === VER && Date.now() - (dev.at || 0) < 6 * 3600000) return;
+    if (synced === stamp) return;
+    synced = stamp;
+    register().then(function () { synced = ''; }, function () { synced = ''; });
+  }
   function autoSetup() {
     if (!supported()) { if (isIOS() && !isStandalone()) showIntro(0); return; }
     var granted = Notification.permission === 'granted', dev = read();
     if (get(LS_OFF)) return;                         // dimatikan sendiri oleh pengguna: hormati
-    if (granted && (dev || get(LS_OUT))) {           // sudah pernah aktif: setel otomatis tanpa bertanya
+    if (granted) {                                   // izin sudah diberikan: pulihkan sendiri tanpa bertanya
       set(LS_INTRO, introKey());
-      var stamp = me() + '|' + VER;
-      if ((!dev || dev.user !== me() || dev.ver !== VER) && synced !== stamp) {
-        synced = stamp;
-        register().then(function () { var d = read(); if (d) { d.ver = VER; set(LS, JSON.stringify(d)); } })
-          .catch(function () { synced = ''; set(LS_INTRO, null); showIntro(0); });
-      }
+      resync();
       return;
     }
     if (get(LS_INTRO) !== introKey()) { showIntro(0); return; }
@@ -261,7 +274,7 @@
       if (ev.data && ev.data.type === 'RTC_OPEN_TAB') { clearBadge(); go(ev.data.tab); }
     });
   }
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') clearBadge(); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { clearBadge(); resync(); } });
   window.addEventListener('appinstalled', function () { setTimeout(function () { if (ready() && !isOn()) { set(LS_INTRO, null); showIntro(0); } }, 2000); });
 
   window.RTC_NOTIFY = { open: open, enable: enable, disable: function () { return disable('user'); }, test: test, later: later, afterShell: afterShell,

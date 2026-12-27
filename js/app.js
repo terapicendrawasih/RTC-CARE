@@ -3950,12 +3950,8 @@
               </div>
             `).join('')}
             <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div class="space-y-1">
-                <label class="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                  <input type="checkbox" id="tw-assess-11-final" checked /> Finalisasi Asesmen Awal
-                </label>
-              </div>
-              <button type="submit" class="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg">Simpan Asesmen TW</button>
+              <button type="submit" data-draft="1" onclick="this.form.dataset.draft='1'" class="px-3.5 py-1.5 bg-white border border-slate-300 text-slate-700 text-xs font-semibold rounded-lg">Simpan Draf</button>
+              <button type="submit" onclick="this.form.dataset.draft=''" class="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg">Simpan &amp; Ajukan Supervisi</button>
             </div>
           </form>
         `;
@@ -4079,12 +4075,8 @@
               </div>
             `).join('')}
             <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div class="space-y-1">
-                <label class="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                  <input type="checkbox" id="nontw-assess-13-final" checked /> Finalisasi Asesmen Awal
-                </label>
-              </div>
-              <button type="submit" class="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg">Simpan Asesmen ${escapeHtml(serviceCode || '13 Butir')}</button>
+              <button type="submit" data-draft="1" onclick="this.form.dataset.draft='1'" class="px-3.5 py-1.5 bg-white border border-slate-300 text-slate-700 text-xs font-semibold rounded-lg">Simpan Draf</button>
+              <button type="submit" onclick="this.form.dataset.draft=''" class="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg">Simpan &amp; Ajukan Supervisi</button>
             </div>
           </form>
         `;
@@ -4345,12 +4337,9 @@
             <label class="block font-semibold text-slate-700 mb-1">Rekomendasi Latihan di Rumah / Tindak Lanjut</label>
             <textarea id="v58-eval-home" rows="2" placeholder="Saran latihan mandiri / tindak lanjut..." class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200"></textarea>
           </div>
-          <label class="inline-flex items-center gap-2 font-semibold text-slate-700">
-            <input type="checkbox" id="v58-eval-submit-sup" /> Ajukan ke Supervisor untuk Publikasi Wali
-          </label>
           <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
             <button type="button" onclick="openClinicalDrawerModal(${jsq(ctx.enrollmentId || '')}, ${jsq(ctx.patientName || '')}, ${jsq(ctx.serviceCode || '')}, ${jsq(STATE.clinicalSection || '')})" class="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold text-slate-700">Kembali</button>
-            <button type="submit" class="px-4 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold">Simpan Evaluasi & Tujuan Baru</button>
+            <button type="submit" class="px-4 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold">Simpan &amp; Ajukan Supervisi</button>
           </div>
         </form>
       `, { size: 'lg' });
@@ -4360,6 +4349,8 @@
       e.preventDefault();
       const ctx = window.__V58_CLINICAL_CTX || {};
       const base = ctx.activeGoalBaseline || {};
+      const done97 = busy97_(e.target);
+      if (!done97) return;
       const res = await callServer('savePeriodicEvaluationAndNextGoals', {
         token: STATE.token,
         enrollment_id: ctx.enrollmentId,
@@ -4371,8 +4362,8 @@
         conclusion: document.getElementById('v58-eval-conclusion').value.trim(),
         next_short_term_goals: document.getElementById('v58-eval-next-goals').value.trim(),
         home_recommendation: document.getElementById('v58-eval-home').value.trim(),
-        submit_to_supervisor: Boolean(document.getElementById('v58-eval-submit-sup').checked)
-      });
+        submit_to_supervisor: true
+      }).finally(done97);
       if (res && res.success) {
         if (STATE.cache && typeof STATE.cache.clear === 'function') STATE.cache.clear();
         showToast(res.message || 'Evaluasi berkala tersimpan.', 'success');
@@ -4407,16 +4398,18 @@
         const el = document.getElementById('nontw-assess-13-' + f.key);
         itemsObj[f.key] = el ? el.value : '';
       });
-      const finalEl = document.getElementById('nontw-assess-13-final');
+      const final97 = e.target.dataset.draft !== '1';
+      const done97 = busy97_(e.target, final97 ? '' : 'button[data-draft]');
+      if (!done97) return;
       const res = await callServer('saveInitialAssessmentSOAP', {
         token: STATE.token,
         enrollment_id: enrollmentId,
         items: itemsObj,
-        finalize: finalEl ? finalEl.checked : true
-      });
+        finalize: final97
+      }).finally(done97);
       if (res && res.success) {
         showToast(res.message, 'success');
-        if (await afterAssessmentSaved96_(enrollmentId, !finalEl || finalEl.checked)) return;
+        if (await afterAssessmentSaved96_(enrollmentId, final97)) return;
         openClinicalDrawerModal(enrollmentId, patientName, serviceCode, STATE.clinicalSection);
       } else {
         showToast((res && res.message) || 'Gagal menyimpan asesmen 14 butir.', 'error');
@@ -4820,16 +4813,18 @@
         const el = document.getElementById('tw-assess-11-' + f.key);
         itemsObj[f.key] = el ? el.value : '';
       });
-      const finalEl = document.getElementById('tw-assess-11-final');
+      const final97 = e.target.dataset.draft !== '1';
+      const done97 = busy97_(e.target, final97 ? '' : 'button[data-draft]');
+      if (!done97) return;
       const res = await callServer('saveInitialAssessmentSOAP', {
         token: STATE.token,
         enrollment_id: enrollmentId,
         items: itemsObj,
-        finalize: finalEl ? finalEl.checked : true
-      });
+        finalize: final97
+      }).finally(done97);
       if (res && res.success) {
         showToast(res.message, 'success');
-        if (await afterAssessmentSaved96_(enrollmentId, !finalEl || finalEl.checked)) return;
+        if (await afterAssessmentSaved96_(enrollmentId, final97)) return;
         openClinicalDrawerModal(enrollmentId, patientName, serviceCode, STATE.clinicalSection);
       } else {
         showToast((res && res.message) || 'Gagal menyimpan asesmen Terapi Wicara.', 'error');
@@ -4909,12 +4904,7 @@
             <label class="block text-xs font-semibold text-slate-700 mb-1">Rekomendasi Latihan Dirumah (Home Program)</label>
             <textarea id="cn-home" rows="2" placeholder="Tuliskan rekomendasi latihan di rumah (Home Program) untuk orang tua / wali..." class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"></textarea>
           </div>
-          <div class="border-t border-slate-100 pt-2.5 space-y-2">
-            <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-              <input type="checkbox" id="cn-submit-sup" checked /> Ajukan ke Supervisor untuk verifikasi & penerbitan ke Wali
-            </label>
-          </div>
-          <button type="submit" class="w-full py-2.5 bg-slate-900 text-white text-xs font-semibold rounded-xl">Simpan Catatan Sesi</button>
+          <button type="submit" class="w-full py-2.5 bg-slate-900 text-white text-xs font-semibold rounded-xl">Simpan &amp; Ajukan Supervisi</button>
         </form>
       `);
     }
@@ -4988,14 +4978,11 @@
             <div class="text-xs font-bold text-sky-800">Ringkasan untuk Orang Tua / Wali & Persetujuan Supervisor</div>
             <textarea id="rev-cn-parent" rows="2" placeholder="Ringkasan sesi untuk Wali setelah revisi..." class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200">${escapeHtml(latestSpVer.summary_text || '')}</textarea>
             <textarea id="rev-cn-home" rows="2" placeholder="Rekomendasi latihan di rumah (Home Program)..." class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200">${escapeHtml(latestSpVer.home_practice_tip || '')}</textarea>
-            <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-              <input type="checkbox" id="rev-cn-submit-sup" checked /> Ajukan ke Supervisor untuk persetujuan sebelum diterbitkan ke user Wali
-            </label>
           </div>
 
           <div class="flex items-center justify-end gap-2 pt-1">
             <button type="button" onclick="openClinicalDrawerModal('${enrollmentId}', ${jsq(patientName)}, '${serviceCode}', ${jsq(STATE.clinicalSection || '')})" class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl">Kembali</button>
-            <button type="submit" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-xl">Simpan Revisi Catatan Sesi</button>
+            <button type="submit" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-xl">Simpan &amp; Ajukan Supervisi</button>
           </div>
         </form>
       `;
@@ -5003,7 +4990,8 @@
 
     async function handleSaveSessionNoteRevisionSubmit(e, sessionId, clinicalNoteId, enrollmentId, patientName, serviceCode) {
       e.preventDefault();
-      const submitEl = document.getElementById('rev-cn-submit-sup');
+      const done97 = busy97_(e.target);
+      if (!done97) return;
       const res = await callServer('reviseSessionClinicalNote', {
         token: STATE.token,
         treatment_session_id: sessionId,
@@ -5013,8 +5001,8 @@
         patient_response: document.getElementById('rev-cn-resp').value,
         parent_summary_text: document.getElementById('rev-cn-parent').value,
         home_practice_tip: document.getElementById('rev-cn-home').value,
-        submit_for_approval: submitEl ? submitEl.checked : true
-      });
+        submit_for_approval: true
+      }).finally(done97);
       if (res && res.success) {
         showToast(res.message, 'success');
         openClinicalDrawerModal(enrollmentId, patientName, serviceCode, STATE.clinicalSection);
@@ -5028,7 +5016,6 @@
       const actVal = String((document.getElementById('cn-act') && document.getElementById('cn-act').value) || '').trim();
       const respVal = String((document.getElementById('cn-resp') && document.getElementById('cn-resp').value) || '').trim();
       const homeVal = String((document.getElementById('cn-home') && document.getElementById('cn-home').value) || '').trim();
-      const submitSup = Boolean(document.getElementById('cn-submit-sup') && document.getElementById('cn-submit-sup').checked);
 
       if (!actVal || !respVal) {
         showToast('Aktivitas Terapi yang Dilakukan dan Respon dan Pencapaian Anak wajib diketik manual oleh terapis.', 'error');
@@ -5036,9 +5023,11 @@
       }
 
       if (!sessionId && STATE.pendingDone && STATE.pendingDone.step === 'session') {   // V96
-        return submitSessionStep96_(STATE.pendingDone, { session_activity: actVal, patient_response: respVal, home_practice_tip: homeVal, submit_to_supervisor: submitSup });
+        return submitSessionStep96_(STATE.pendingDone, { session_activity: actVal, patient_response: respVal, home_practice_tip: homeVal, submit_to_supervisor: true });
       }
 
+      const done97 = busy97_(e.target);
+      if (!done97) return;
       const res = await callServer('saveClinicalNoteAndParentSummary', {
         token: STATE.token,
         treatment_session_id: sessionId,
@@ -5048,8 +5037,8 @@
         clinical_observation: '',
         parent_summary_text: respVal,
         home_practice_tip: homeVal,
-        submit_to_supervisor: submitSup
-      });
+        submit_to_supervisor: true
+      }).finally(done97);
       if (res && res.success) {
         showToast(res.message, 'success');
         openClinicalDrawerModal(enrollmentId, patientName, serviceCode, STATE.clinicalSection);
@@ -5846,6 +5835,15 @@
       await completeOnly96_(c);
       return true;
     }
+    /* V97: tombol simpan langsung berganti "Menyimpan..." dan tidak bisa diketuk ganda. Null = sedang menyimpan. */
+    function busy97_(form, selector) {
+      const btn = form.querySelector(selector || 'button[type="submit"]:not([data-draft])');
+      if (!btn) return function () {};
+      if (btn.disabled) return null;
+      const label = btn.innerHTML;
+      btn.disabled = true; btn.textContent = 'Menyimpan...';
+      return function () { if (btn.isConnected) { btn.disabled = false; btn.innerHTML = label; } };
+    }
     async function submitSessionStep96_(c, report) {
       const btn = document.querySelector('#modal-body button[type="submit"]');
       if (btn) { if (btn.disabled) return; btn.disabled = true; btn.textContent = 'Menyimpan...'; }
@@ -5853,7 +5851,7 @@
       try { res = await callServer('completeAppointmentWithReport', { token: STATE.token, appointment_id: c.appointmentId, report: report }); }
       catch (err) { res = { success: false, message: err && err.message }; }
       if (!res || !res.success) {
-        if (btn) { btn.disabled = false; btn.textContent = 'Simpan Catatan Sesi'; }
+        if (btn) { btn.disabled = false; btn.innerHTML = 'Simpan &amp; Ajukan Supervisi'; }
         showToast((res && res.message) || 'Gagal menyimpan.', 'error');
         return;
       }
