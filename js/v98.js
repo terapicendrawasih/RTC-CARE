@@ -2,7 +2,7 @@
 (function () {
 'use strict';
 var NAVY=[15,23,42],SLATE=[100,116,139],LINE=[226,232,240],M=12,libs={},fonts=null,logo=null;
-function js(f){return libs[f]||(libs[f]=new Promise(function(ok,no){var s=document.createElement('script');s.src='js/vendor/'+f+'?v=V98';s.onload=ok;s.onerror=function(){delete libs[f];s.remove();no(new Error('Pustaka ekspor gagal dimuat. Periksa koneksi.'));};document.head.appendChild(s);}));}
+function js(f){return libs[f]||(libs[f]=new Promise(function(ok,no){var s=document.createElement('script');s.src='js/vendor/'+f+'?v=V98.2';s.onload=ok;s.onerror=function(){delete libs[f];s.remove();no(new Error('Pustaka ekspor gagal dimuat. Periksa koneksi.'));};document.head.appendChild(s);}));}
 function b64(f){return fetch('fonts/'+f+'.ttf').then(function(r){if(!r.ok)throw new Error('Huruf gagal dimuat.');return r.arrayBuffer();}).then(function(b){var a=new Uint8Array(b),s='',i=0;for(;i<a.length;i+=32768)s+=String.fromCharCode.apply(null,a.subarray(i,i+32768));return btoa(s);});}
 var FN=['DMSans-Regular','DMSans-Bold','Jakarta-Regular','Jakarta-Bold'];
 function ready(){return js('jspdf.umd.min.js').then(function(){return js('jspdf.plugin.autotable.min.js');}).then(function(){return fonts||Promise.all(FN.map(b64)).then(function(x){fonts=x;return fetch('icons/logo-mark-160.png').then(function(r){return r.blob();}).then(function(bl){return new Promise(function(ok){var f=new FileReader();f.onload=function(){logo=f.result;ok(x);};f.readAsDataURL(bl);});}).catch(function(){return x;});});});}
@@ -31,45 +31,53 @@ function rowsOf(t,sel){return Array.prototype.map.call(t.querySelectorAll(sel),f
 /* urai menjadi daftar: {t:teks} | {tb:tabel}; kartu berbingkai = satu kelompok */
 function parse(el,out){Array.prototype.forEach.call(el.childNodes,function(c){
  if(c.nodeType===3){var s=c.textContent.trim();if(s)out.push({t:s});return;}
- if(c.nodeType!==1||/^(STYLE|SCRIPT|BUTTON)$/.test(c.tagName))return;
+ if(c.nodeType!==1||/^(STYLE|SCRIPT|BUTTON)$/.test(c.tagName)||c.classList.contains('no-print'))return;
  if(c.tagName==='TABLE'){out.push({tb:c});return;}
  var st=c.getAttribute('style')||'';
  if(/(^|;)\s*border:\s*1px/.test(st)&&hasBlock(c)){var g=[];parse(c,g);out.push({g:g});return;}
+ if(c.children.length===2&&/^TOTAL/.test(c.children[0].textContent.trim())&&/display:\s*flex/.test(st)){out.push({total:[cellText(c.children[0]),cellText(c.children[1])]});return;}
  if(c.classList.contains('rtc-preserve-text')){out.push({t:c.innerText!==undefined&&c.isConnected?c.innerText:cellText(c)});return;}
  if(!hasBlock(c)){var x=cellText(c);if(x)out.push({t:x,h:/^H\d$/.test(c.tagName),b:/^STRONG|^B$/.test(c.tagName)||/font-weight:\s*(700|800|bold)/.test(st)});return;}
- if(/display:\s*flex/.test(st)){var kids=Array.prototype.slice.call(c.children),lines=function(k){return cellText(k).split('\n').map(function(x){return x.trim();}).filter(Boolean);};
+ if(/display:\s*flex/.test(st)){var kids=Array.prototype.filter.call(c.children,function(k){return k.tagName!=='BUTTON'&&!k.classList.contains('no-print');}),lines=function(k){return cellText(k).split('\n').map(function(x){return x.trim();}).filter(Boolean);};
   if(kids.length>1&&kids.every(function(k){return /(^|;)\s*border:\s*1px/.test(k.getAttribute('style')||'');}))out.push({cards:kids.map(lines)});else out.push({lr:[lines(kids[0]||c),kids.length>1?lines(kids[kids.length-1]):[]]});return;}
  parse(c,out);});return out;}
 var probe;
 function render(d,items,y,measuring){var W=d.internal.pageSize.getWidth(),H=d.internal.pageSize.getHeight(),CW=W-2*M;
  function space(n){if(y+n>H-12){d.addPage();y=14;}}
- items.forEach(function(it){
+ items.forEach(function(it,ix){var nx=items[ix+1];
+  if(it.h&&nx&&nx.tb){var nr=nx.tb.querySelectorAll('tr').length;if(nr<=8)space(14+nr*9);}
   if(it.g){if(!measuring){probe.addPage('a4',W>H?'l':'p');var p0=probe.internal.getNumberOfPages(),h=render(probe,it.g,14,true)-14;if(probe.internal.getNumberOfPages()===p0&&h<H*0.6)space(h+3);}y=render(d,it.g,y+1,measuring)+3;return;}
+  if(it.total){space(13);d.setFillColor.apply(d,NAVY).roundedRect(M,y,CW,10,1.5,1.5,'F');T(d,it.total[0],M+3,y+6.5,10,[255,255,255],true);T(d,it.total[1],W-M-3,y+6.5,11,[255,255,255],true,{align:'right'});y+=14;return;}
   if(it.cards){var cw=(CW-3*(it.cards.length-1))/it.cards.length;space(18);it.cards.forEach(function(c,i){var x=M+i*(cw+3);d.setDrawColor.apply(d,LINE).roundedRect(x,y,cw,15,2,2);T(d,clean(c[0]),x+3,y+5,7.5,SLATE);T(d,clean(c.slice(1).join(' ')),x+3,y+11.5,11,NAVY,true);});y+=19;return;}
   if(it.lr){d.setFont('Jakarta','bold').setFontSize(10);var L=[],R=it.lr[1];it.lr[0].forEach(function(t){L=L.concat(d.splitTextToSize(clean(t),R.length?CW*0.68:CW));});var rows=Math.max(L.length,R.length);space(rows*4.6+18);
    for(var i=0;i<rows;i++){if(L[i])T(d,L[i],M,y+4,i?8.5:10,i?SLATE:NAVY,!i);if(R[i])T(d,clean(R[i]),W-M,y+4,i?8.5:10,i?SLATE:[4,120,87],!i,{align:'right'});y+=4.6;}y+=2;return;}
   if(it.tb){var head=rowsOf(it.tb,'thead tr'),body=rowsOf(it.tb,'tbody tr'),foot=rowsOf(it.tb,'tfoot tr');if(!body.length)body=rowsOf(it.tb,'tr');
    var n=(head[0]||body[0]||[]).length;space(16);
+   var ref=body.filter(function(r){return r.length===n;})[0];
+   if(ref)head.concat(foot).forEach(function(r){var col=0;r.forEach(function(c){if(c.colSpan===1&&ref[col])c.styles.halign=ref[col].styles.halign;col+=c.colSpan;});});
+   var small=n>7?7.2:8.6;d.setFont('DMSans','bold').setFontSize(small);
+   body.concat(foot).forEach(function(r){var tot=/^TOTAL/.test(r[0]&&r[0].content||'');r.forEach(function(c){if(/^-?Rp/.test(c.content))c.styles.minCellWidth=d.getTextWidth(c.content)+4.5;if(tot){c.styles.fontStyle='bold';c.styles.fillColor=[241,245,249];}});});
    d.autoTable({startY:y,head:head,body:body,foot:foot,margin:{left:M,right:M,top:14,bottom:12},theme:'plain',showHead:'everyPage',showFoot:'lastPage',rowPageBreak:'avoid',
     styles:{font:'DMSans',fontSize:n>7?7.2:8.6,cellPadding:n>7?1.2:1.8,textColor:NAVY,lineColor:LINE,lineWidth:{bottom:0.2},overflow:'linebreak'},headStyles:{fillColor:[241,245,249],fontStyle:'bold'},footStyles:{fillColor:[248,250,252],fontStyle:'bold'}});
    y=d.lastAutoTable.finalY+4;return;}
-  var size=it.h?(y<20?15:11):9,lh=size*0.5;d.setFont(it.h||it.b?'Jakarta':'DMSans',it.h||it.b?'bold':'normal').setFontSize(size);
+  var size=it.h?(y<30?15:11):9,lh=size*0.5;d.setFont(it.h||it.b?'Jakarta':'DMSans',it.h||it.b?'bold':'normal').setFontSize(size);
   var lines=d.splitTextToSize(clean(it.t),CW);if(it.h)space(lines.length*lh+18);
   lines.forEach(function(l){space(lh);T(d,l,M,y+lh*0.8,size,NAVY,it.h||it.b);y+=lh;});y+=1.6;});
  return y;}
-function htmlPdf(html,name){return ready().then(function(){var doc=new DOMParser().parseFromString(html,'text/html');var land=/ledger|Rincian Layanan Terlaksana/.test(html),d=newDoc(land);probe=newDoc(land);if(logo)d.addImage(logo,'PNG',d.internal.pageSize.getWidth()-M-14,9,14,14);render(d,parse(doc.body,[]),14);probe=null;return finish(d,name.replace(/_/g,'  |  '),name);});}
+function htmlPdf(html,name){return ready().then(function(){var doc=new DOMParser().parseFromString(html,'text/html');var land=/ledger|Rincian Layanan Terlaksana/.test(html),d=newDoc(land);probe=newDoc(land);if(logo)d.addImage(logo,'PNG',M,8,15,15);render(d,parse(doc.body,[]),logo?26:14);probe=null;return finish(d,name.replace(/_/g,'  |  '),name);});}
 function busy(btn,job){var l=btn&&btn.textContent;if(btn){btn.disabled=true;btn.textContent='Menyiapkan...';}
  return job().catch(function(e){showToast(e.message||'Ekspor gagal.','error');}).then(function(){if(btn){btn.disabled=false;btn.textContent=l;}});}
 var openSheet=window.openPrintSheet;
-window.openPrintSheet=function(title,html,base){openSheet(title,html,base);var s=document.getElementById('print-sheet');if(!s)return;
+window.openPrintSheet=function(title,html,base){html=fmtHtml(html);openSheet(title,html,base);var s=document.getElementById('print-sheet');if(!s)return;
  var pdf=s.querySelector('#ps-pdf');pdf.onclick=function(){busy(pdf,function(){return htmlPdf(html,base).then(function(r){deliver(r.blob,r.name);});});};
  var pr=s.querySelector('#ps-print'),old=pr.onclick;pr.onclick=function(){var t=document.title;document.title=base;old.call(this);setTimeout(function(){document.title=t;},1500);};
  ready().catch(function(){});};
 /* ---------- Pembukuan: per tahun atau per bulan ---------- */
-function bookData(){var b=STATE.book,x=b.data,ym=b.ym;if(!ym||!x.months.some(function(m){return m.ym===ym;}))return x;
+function sortBook(o){return Object.assign({},o,{ledger_rows:(o.ledger_rows||[]).slice().sort(byWhen).map(function(r){return r.time?Object.assign({},r,{time:hm(r.time)}):r;})});}
+function bookData(){var b=STATE.book,x=b.data,ym=b.ym;if(!ym||!x.months.some(function(m){return m.ym===ym;}))return sortBook(x);
  var o=Object.assign({},x,{ym:ym,months:x.months.filter(function(m){return m.ym===ym;})});
  ['ledger_rows','cash_rows','expense_rows'].forEach(function(k){o[k]=(x[k]||[]).filter(function(r){return String(r.date).slice(0,7)===ym;});});
- o.admin_rows=(x.admin_rows||[]).filter(function(r){return r.ym===ym;});return o;}
+ o.admin_rows=(x.admin_rows||[]).filter(function(r){return r.ym===ym;});return sortBook(o);}
 var rangeLabel=window.bookRangeLabel_;
 window.bookRangeLabel_=function(x){return x.ym?x.months[0].label:rangeLabel(x);};
 window.v98BookMonth=function(v){STATE.book.ym=v;};
@@ -83,7 +91,7 @@ function sheet(wb,name,rows){var ws=wb.addWorksheet(name,{views:[{showGridLines:
  var w=[],headRow=0;
  rows.forEach(function(r,i){var row=ws.addRow(r),isHead=r.length>2&&r.every(function(v){return typeof v==='string';}),total=r[0]==='TOTAL';
   if(isHead&&!headRow){headRow=i+1;}
-  row.eachCell(function(c,j){var v=c.value;c.font={name:i===0?'Plus Jakarta Sans':'DM Sans',size:i===0?15:10,bold:i===0||isHead||total,color:{argb:isHead?'FFFFFFFF':'FF0F172A'}};
+  row.eachCell(function(c,j){var v=c.value;if(typeof v==='string'){v=fmt(v);c.value=v;}c.font={name:i===0?'Plus Jakarta Sans':'DM Sans',size:i===0?15:10,bold:i===0||isHead||total,color:{argb:isHead?'FFFFFFFF':'FF0F172A'}};
    c.alignment={vertical:'top',wrapText:r.length>2};if(isHead)c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF0F172A'}};
    else if(total)c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFF1F5F9'}};
    if(r.length>2)c.border={bottom:{style:'thin',color:{argb:'FFE2E8F0'}}};
@@ -134,6 +142,17 @@ var cashHtml=window.cashClusterHtml_;
 window.cashClusterHtml_=function(){var h=cashHtml();if(!(STATE.ownerDash||{}).cash)return h;return '<div class="v98-bar"><button type="button" onclick="v98Dash(this,\'pdf\')">Ekspor PDF</button><button type="button" onclick="v98Dash(this,\'xlsx\')">Ekspor Excel</button></div>'+h;};
 /* ---------- Histori penjadwalan (Owner & Admin) ---------- */
 var H={view:null,day:null,from:null,to:null,rows:[],seq:0,on:false};
+function hm(t){var m=String(t||'').match(/(\d{1,2})[:.](\d{2})/);if(!m)return '';var h=+m[1];if(h>=1&&h<7)h+=12;return ('0'+h).slice(-2)+':'+m[2];}
+function byWhen(a,b){return (a.date+' '+hm(a.time||a.start_time)).localeCompare(b.date+' '+hm(b.time||b.start_time));}
+var BLN=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'],BULAN=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+function tgl(iso){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso||''));return m?DAYS[new Date(ms(iso)).getUTCDay()]+', '+(+m[3])+' '+BLN[+m[2]-1]+' '+m[1]:String(iso||'');}
+/* hanya pola tanggal/jam utuh yang diubah; kalimat catatan klinis tidak disentuh */
+function fmt(s){return String(s).split('\n').map(function(l){var t=l.trim(),m;
+ if((m=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(t)))return tgl(m[3]+'-'+m[2]+'-'+m[1]);
+ if(/^\d{4}-\d{2}-\d{2}$/.test(t))return tgl(t);
+ if(/^\d{1,2}[:.]\d{2}(\s*[–-]\s*\d{1,2}[:.]\d{2})?$/.test(t))return t.split(/\s*[–-]\s*/).map(hm).join('–');
+ return l.replace(/(Dicetak: )(\d{4}-\d{2}-\d{2})/,function(a,b,c){return b+tgl(c);}).replace(/( \d{4}) \(\d{4}-\d{2}\)/,'$1').replace(/^(\d{4})-(\d{2})( •)/,function(a,y,b,c){return BULAN[+b-1]+' '+y+c;});}).join('\n');}
+function fmtHtml(html){var doc=new DOMParser().parseFromString(html,'text/html'),w=doc.createTreeWalker(doc.body,4),n;while((n=w.nextNode())){var v=fmt(n.nodeValue);if(v!==n.nodeValue)n.nodeValue=v;}return '<!doctype html>'+doc.documentElement.outerHTML;}
 function ymd(t){return new Date(t).toISOString().slice(0,10);}
 function ms(s){return Date.parse(s+'T00:00:00Z');}
 function id(s){return s.slice(8)+'/'+s.slice(5,7)+'/'+s.slice(0,4);}
@@ -150,23 +169,23 @@ window.renderSchedulesView=function(c){v98Box=c;return view(c);};
 async function load(box){var seq=++H.seq,res=await callServer('getAppointments',{token:STATE.token,date_from:H.from,date_to:H.to,status_group:'done'}).catch(function(){return null;});
  if(seq!==H.seq||!H.on||STATE.activeTab!=='schedules')return;
  if(!res||!res.success){showToast((res&&res.message)||'Gagal memuat histori.','error');H.rows=[];}
- else H.rows=(res.data.rows||[]).filter(function(a){return a.appointment_date>=H.from&&a.appointment_date<=H.to&&/completed|no_show/.test(a.status);}).sort(function(a,b){return (a.appointment_date+a.start_time).localeCompare(b.appointment_date+b.start_time);});
+ else H.rows=(res.data.rows||[]).filter(function(a){return a.appointment_date>=H.from&&a.appointment_date<=H.to&&/completed|no_show/.test(a.status);}).map(function(a){return Object.assign({},a,{start_time:hm(a.start_time),date:a.appointment_date});}).sort(byWhen);
  paint(box);}
 function status(a){return a.status==='no_show'?'No-Show':'Selesai';}
-function slot(a){return '<div class="v98-s v98-'+escapeHtml(a.service_code)+'"><b><span>'+escapeHtml(a.patient_name)+'</span><i>'+escapeHtml(a.service_code)+'</i></b><span>'+escapeHtml(String(a.start_time).slice(0,5)+' · '+(a.scheduled_therapist_name||'-'))+(a.status==='no_show'?' · No-Show':'')+'</span></div>';}
+function slot(a){var t=a.start_time.slice(3)==='00'?'':a.start_time+' · ';return '<div class="v98-s v98-'+escapeHtml(a.service_code)+'" title="'+escapeHtml(a.patient_name)+'"><b><span>'+escapeHtml(a.patient_name)+'</span><i>'+escapeHtml(a.service_code)+'</i></b><span>'+escapeHtml((H.view==='Minggu'?t:a.start_time+' · ')+(a.scheduled_therapist_name||'-'))+(a.status==='no_show'?' · No-Show':'')+'</span></div>';}
 function paint(box,loading){box.setAttribute('data-v98','');var r=H.rows,n=r.length,cnt=function(c){return r.filter(function(a){return a.service_code===c;}).length;};
  var stats=[['Total Sesi',n],['Terapi Wicara',cnt('TW')],['Sensori Integrasi',cnt('SI')],['Okupasi Terapi',cnt('OT')],['Jumlah Pasien',new Set(r.map(function(a){return a.patient_id;})).size]];
  var body='';var days=[],start=ms(H.day&&H.day>=H.from&&H.day<=H.to?H.day:H.from);
  if(loading)body='<p>Memuat histori...</p>';
  else if(!n)body='<p>Tidak ada sesi Selesai / No-Show pada periode ini.</p>';
- else if(H.view==='Terapis'){var g={};r.forEach(function(a){(g[a.scheduled_therapist_name||'-']=g[a.scheduled_therapist_name||'-']||[]).push(a);});body=Object.keys(g).sort().map(function(k){return '<h3>'+escapeHtml(k)+' ('+g[k].length+')</h3><div class="v98-list">'+g[k].map(function(a){return '<div><small>'+id(a.appointment_date)+'</small>'+slot(a)+'</div>';}).join('')+'</div>';}).join('');}
+ else if(H.view==='Terapis'){var g={};r.forEach(function(a){(g[a.scheduled_therapist_name||'-']=g[a.scheduled_therapist_name||'-']||[]).push(a);});body=Object.keys(g).sort().map(function(k){return '<h3>'+escapeHtml(k)+' ('+g[k].length+')</h3><div class="v98-list">'+g[k].map(function(a){return '<div><small>'+tgl(a.appointment_date)+'</small>'+slot(a)+'</div>';}).join('')+'</div>';}).join('');}
  else{var mon=start-((new Date(start).getUTCDay()+6)%7)*864e5;for(var i=0;i<7;i++)days.push(ymd(mon+i*864e5));
   var lab=function(d){return DAYS[new Date(ms(d)).getUTCDay()]+' '+(+d.slice(8));},of=function(d){return r.filter(function(a){return a.appointment_date===d;});};
-  var nav='<div class="v98-bar"><button type="button" aria-label="Minggu sebelumnya" onclick="v98Week(-7)">‹</button><b>'+id(days[0])+' – '+id(days[6])+'</b><button type="button" aria-label="Minggu berikutnya" onclick="v98Week(7)">›</button></div>';
+  var nav='<div class="v98-bar"><button type="button" aria-label="Minggu sebelumnya" onclick="v98Week(-7)">‹</button><b>'+tgl(days[0])+' – '+tgl(days[6])+'</b><button type="button" aria-label="Minggu berikutnya" onclick="v98Week(7)">›</button></div>';
   if(H.view==='Hari'){var sel=days.indexOf(H.day)>=0?H.day:(days.filter(function(d){return of(d).length;})[0]||days[0]);
    body=nav+'<div class="v98-days">'+days.map(function(d){return '<button type="button" aria-pressed="'+(d===sel)+'" onclick="v98Day(\''+d+'\')">'+lab(d)+'<small>'+of(d).length+'</small></button>';}).join('')+'</div><div class="v98-list">'+(of(sel).map(slot).join('')||'<p>Tidak ada sesi.</p>')+'</div>';}
   else{var hours=Array.from(new Set(r.map(function(a){return String(a.start_time).slice(0,2);}))).sort();
-   body=nav+'<div class="v98-scroll"><div class="v98-grid"><span></span>'+days.map(function(d){return '<b>'+lab(d)+'</b>';}).join('')+hours.map(function(h){return '<span>'+h+'.00</span>'+days.map(function(d){return '<div>'+of(d).filter(function(a){return String(a.start_time).slice(0,2)===h;}).map(slot).join('')+'</div>';}).join('');}).join('')+'</div></div>';}}
+   body=nav+'<div class="v98-scroll"><div class="v98-grid"><span></span>'+days.map(function(d){return '<b>'+lab(d)+'</b>';}).join('')+hours.map(function(h){return '<span class="v98-h">'+h+':00</span>'+days.map(function(d){return '<div>'+of(d).filter(function(a){return String(a.start_time).slice(0,2)===h;}).map(slot).join('')+'</div>';}).join('');}).join('')+'</div></div>';}}
  box.innerHTML=tabs()+'<div class="v98-bar"><label>Dari<input type="date" value="'+H.from+'" onchange="v98Range(\'from\',this.value)"></label><label>Sampai<input type="date" value="'+H.to+'" onchange="v98Range(\'to\',this.value)"></label><button type="button" class="v98-main" onclick="v98Export(this)">Ekspor PDF</button></div><div class="v98-stats">'+stats.map(function(s){return '<div><small>'+s[0]+'</small><strong>'+s[1]+'</strong></div>';}).join('')+'</div><div class="v98-card"><div class="v98-bar">'+['Minggu','Hari','Terapis'].map(function(v){return '<button type="button" aria-pressed="'+(H.view===v)+'" onclick="v98View(\''+v+'\')">'+v+'</button>';}).join('')+'</div>'+body+'</div>';}
 function box(){return document.querySelector('[data-v98]');}
 window.v98View=function(v){H.view=v;paint(box());};
@@ -174,7 +193,7 @@ window.v98Day=function(d){H.day=d;paint(box());};
 window.v98Week=function(n){var t=ms(H.day&&H.day>=H.from&&H.day<=H.to?H.day:H.from)+n*864e5,d=ymd(t);H.day=d;if(d<H.from||d>H.to){var mon=t-((new Date(t).getUTCDay()+6)%7)*864e5;H.from=ymd(mon);H.to=ymd(mon+6*864e5);paint(box(),true);load(box());}else paint(box());};
 window.v98Range=function(k,v){if(!v)return;H[k]=v;if(H.from>H.to)H[k==='from'?'to':'from']=v;H.day=null;paint(box(),true);load(box());};
 window.v98Export=function(btn){busy(btn,function(){return ready().then(function(){var label=id(H.from).replace(/\//g,'-')+' Sampai '+id(H.to).replace(/\//g,'-'),d=newDoc(true);
- T(d,'Histori Penjadwalan RTC',M,15,16,NAVY,true);T(d,'Periode '+id(H.from)+' – '+id(H.to)+'  |  '+H.rows.length+' sesi',M,21,9,SLATE);
- d.autoTable({startY:26,margin:{left:M,right:M,top:14},theme:'plain',rowPageBreak:'avoid',styles:{font:'DMSans',fontSize:8.6,cellPadding:1.8,lineColor:LINE,lineWidth:{bottom:.2}},headStyles:{fillColor:[241,245,249],fontStyle:'bold'},head:[['No','Tanggal','Jam','Pasien','No. RM','Layanan','Terapis','Status']],body:H.rows.map(function(a,i){return [i+1,DAYS[new Date(ms(a.appointment_date)).getUTCDay()]+', '+id(a.appointment_date),String(a.start_time).slice(0,5),clean(a.patient_name),clean(a.rm_number),a.service_code,clean(a.scheduled_therapist_name),status(a)];})});
+ T(d,'Histori Penjadwalan RTC',M,15,16,NAVY,true);T(d,'Periode '+tgl(H.from)+' – '+tgl(H.to)+'  |  '+H.rows.length+' sesi',M,21,9,SLATE);
+ d.autoTable({startY:26,margin:{left:M,right:M,top:14},theme:'plain',rowPageBreak:'avoid',styles:{font:'DMSans',fontSize:8.6,cellPadding:1.8,lineColor:LINE,lineWidth:{bottom:.2}},headStyles:{fillColor:[241,245,249],fontStyle:'bold'},head:[['No','Tanggal','Jam','Pasien','No. RM','Layanan','Terapis','Status']],body:H.rows.map(function(a,i){return [i+1,tgl(a.appointment_date),String(a.start_time).slice(0,5),clean(a.patient_name),clean(a.rm_number),a.service_code,clean(a.scheduled_therapist_name),status(a)];})});
  var r=finish(d,'Histori Penjadwalan RTC  |  '+label,fname(['Histori Penjadwalan RTC',label]));deliver(r.blob,r.name);});});};
 })();

@@ -3474,11 +3474,7 @@
                 <div style="font-size:15px;font-weight:700;color:#0f172a;">Periode: ${escapeHtml(m.month_label)} (${escapeHtml(m.year_month)})</div>
                 <div style="font-size:12px;color:#475569;margin-top:2px;">Jumlah Layanan Dikerjakan: <strong>${Number(m.services_count || 0)} layanan</strong> (${svcSummary})</div>
               </div>
-              <div style="text-align:right;">
-                <div style="font-size:11px;color:#64748b;">Total Akumulasi Fee Bulan Ini</div>
-                <div style="font-size:15px;font-weight:700;color:#047857;">${formatRupiah(m.total_fee || 0)}</div>
-              </div>
-            </div>
+                          </div>
             <table style="width:100%;border-collapse:collapse;font-size:12px;">
               <thead>
                 <tr style="background:#f8fafc;color:#475569;text-align:left;">
@@ -3490,6 +3486,7 @@
                 </tr>
               </thead>
               <tbody>${thRows}</tbody>
+              <tfoot><tr><td colspan="4" style="padding:8px;font-weight:700;">TOTAL FEE</td><td style="padding:8px;text-align:right;font-weight:700;">${formatRupiah(m.total_fee || 0)}</td></tr></tfoot>
             </table>
           </div>
         `;
@@ -9233,7 +9230,7 @@ const RTC_STANDARD_POSITIONS = [
               <tbody>${items.map(i => `<tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">${escapeHtml(i.date)}</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;">${escapeHtml(i.description)}</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">${formatRupiah(i.amount)}</td></tr>`).join('')}</tbody>
             </table>
           </div>`;
-      }).join('') || '<p style="color:#64748b;font-size:12px;">Tidak ada pengeluaran pada periode ini.</p>';
+      }).join('') || '<table><thead><tr><th>No</th><th>Tanggal</th><th>Deskripsi</th><th style="text-align:right">Nominal</th></tr></thead><tbody><tr><td>-</td><td>-</td><td>Tidak ada pengeluaran pada periode ini</td><td style="text-align:right">Rp 0</td></tr></tbody></table>';
       const html = `<!doctype html><html><head><meta charset="utf-8"><title>Rekap Pengeluaran RTC</title></head><body style="font-family:Arial,sans-serif;color:#0f172a;margin:16px;">
         <h1 style="margin:0;font-size:18px;">Rekap Pengeluaran RTC</h1>
         <p style="margin:4px 0 14px;font-size:12px;color:#475569;">RTC CARE • Periode: <strong>${escapeHtml(title)}</strong> • Total: <strong>${formatRupiah(grand)}</strong></p>
@@ -9729,7 +9726,7 @@ const RTC_STANDARD_POSITIONS = [
           <tbody>${(ar.length ? ar : []).map(x => `<tr><td style="${tdl}">${escapeHtml(x.ym)} • ${escapeHtml(x.name)}</td><td style="${td}">${R(x.base)}</td><td style="${td}">${R(x.attendance)}</td><td style="${td}">${R(x.ot)}</td><td style="${td}">${R(x.total)}</td></tr>`).join('')}
           <tr style="font-weight:700;background:#f1f5f9;"><td style="${tdl}">TOTAL</td><td style="${td}">${R(t.admin_base)}</td><td style="${td}">${R(t.admin_attendance)}</td><td style="${td}">${R(t.admin_ot)}</td><td style="${td}">${R(t.admin_fee)}</td></tr></tbody></table>
         <h3 style="${h3}">Rincian Pengeluaran RTC</h3>
-        <table style="width:100%;border-collapse:collapse;font-size:10.5px;"><tbody>${exps.length ? exps.map(x => `<tr><td style="${tdl}width:90px;">${dShort(x.date)}</td><td style="${tdl}">${escapeHtml(x.description)}</td><td style="${td}width:120px;">${R(x.amount)}</td></tr>`).join('') : `<tr><td style="${tdl}color:#64748b;">Tidak ada pengeluaran pada periode ini.</td></tr>`}
+        <table style="width:100%;border-collapse:collapse;font-size:10.5px;"><thead><tr><th style="${tdl}">Tanggal</th><th style="${tdl}">Deskripsi</th><th style="${td}">Nominal</th></tr></thead><tbody>${exps.length ? exps.map(x => `<tr><td style="${tdl}width:90px;">${dShort(x.date)}</td><td style="${tdl}">${escapeHtml(x.description)}</td><td style="${td}width:120px;">${R(x.amount)}</td></tr>`).join('') : `<tr><td style="${tdl}">-</td><td style="${tdl}">Tidak ada pengeluaran pada periode ini</td><td style="${td}">${R(0)}</td></tr>`}
           <tr style="font-weight:700;background:#f1f5f9;"><td colspan="2" style="${tdl}">TOTAL</td><td style="${td}">${R(t.expenses)}</td></tr></tbody></table>
       </body></html>`;
       openPrintSheet('Pembukuan RTC — ' + periode, html, fnameV98_(['Pembukuan RTC', periode]));
