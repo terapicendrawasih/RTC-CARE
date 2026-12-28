@@ -599,6 +599,7 @@
      * - "Cetak": window.print() dengan CSS @media print yang hanya menampilkan lembar ini.
      * - "Unduh PDF": konversi di server (jalan di semua browser, termasuk Safari iOS).
      */
+    function fnameV98_(p) { return p.map(x => String(x || '').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().replace(/(^|\s)([a-z])/g, (m, a, b) => a + b.toUpperCase())).join('_'); }
     function openPrintSheet(title, fullHtml, fileBase) {
       const old = document.getElementById('print-sheet'); if (old) old.remove();
       const doc = new DOMParser().parseFromString(fullHtml, 'text/html');
@@ -3412,7 +3413,7 @@
         </html>
       `;
 
-      openPrintSheet('Rincian Fee Terapis — ' + (tr.full_name || ''), printHtml, 'rincian-fee-terapis');
+      openPrintSheet('Rincian Fee Terapis — ' + (tr.full_name || ''), printHtml, fnameV98_(['Rekap Fee Layanan', tr.full_name, selectedMonth === 'ALL' ? 'Semua Periode' : (matchedMonthObj ? matchedMonthObj.month_label : selectedMonth)]));
     }
 
     function exportMonthlyFeePdf(targetYm) {
@@ -3518,7 +3519,7 @@
         </html>
       `;
 
-      openPrintSheet('Laporan Akumulasi Fee Terapis Bulanan', printHtml, 'akumulasi-fee-bulanan');
+      openPrintSheet('Laporan Akumulasi Fee Terapis Bulanan', printHtml, fnameV98_(['Rekap Fee Layanan', 'Semua Terapis', (!targetYm || targetYm === 'ALL') ? 'Semua Periode' : monthsToRender[0].month_label]));
     }
 
         async function handleHandoverSubmit(e, enrollmentId) {
@@ -4555,7 +4556,8 @@
         });
         const safePt = String(patientName || 'pasien').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
         const safeSvc = String(serviceCode || 'layanan').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-        const fileBase = `rekam-klinis-${safePt}-${safeSvc}-${isAll ? 'semua' : keys.join('+')}`;
+        const picked = CLINICAL_PDF_EXPORT_MODULES.filter(m => keys.indexOf(m.key) !== -1 && m.key !== 'all').map(m => m.label.replace(/ \(.*\)$/, '').replace(/&/g, 'dan'));
+        const fileBase = fnameV98_(['Rekam Klinis', patientName, (isAll ? 'Semua Catatan' : picked.join(' & ')) + ' ' + (serviceCode || '')]);
         closeModal();
         openPrintSheet(`Rekam Klinis (${isAll ? 'Semua Data' : keys.length + ' bagian'}) — ${patientName}`, printHtml, fileBase);
       } catch (err) {
@@ -8980,7 +8982,7 @@ const RTC_STANDARD_POSITIONS = [
         </body>
         </html>
       `;
-      openPrintSheet('Rincian Fee Admin — ' + (tr.full_name || ''), printHtml, 'rincian-fee-admin');
+      openPrintSheet('Rincian Fee Admin — ' + (tr.full_name || ''), printHtml, fnameV98_(['Rekap Fee Layanan', tr.full_name, ym === 'ALL' ? 'Semua Periode' : (months[0] ? months[0].month_label : ym)]));
     }
 
     function setAdminDetailMonth(ym) {
@@ -9238,7 +9240,7 @@ const RTC_STANDARD_POSITIONS = [
         ${blocks}
         <div style="display:flex;justify-content:space-between;font-weight:700;font-size:14px;border-top:2px solid #0f172a;padding-top:6px;"><span>TOTAL PENGELUARAN</span><span>${formatRupiah(grand)}</span></div>
       </body></html>`;
-      openPrintSheet('Rekap Pengeluaran RTC — ' + title, html, 'pengeluaran-rtc-' + String(scope).toLowerCase());
+      openPrintSheet('Rekap Pengeluaran RTC — ' + title, html, fnameV98_(['Pengeluaran RTC', title]));
     }
 
     /* =====================================================================
@@ -9360,7 +9362,7 @@ const RTC_STANDARD_POSITIONS = [
       const cards = `
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
           ${kpiCardHtml_('Pendapatan Net RTC', formatRupiah(cur.net), `<span class="inline-flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-white text-[10px] font-bold ${st[0]}">${st[1]}</span> Margin ${fmtPct_(cur.margin_pct)} • ${deltaChip_(cur.net, prevNet, true, prevLbl) || 'Σ(bruto sesi − fee terapis) − (gaji admin + pengeluaran)'}</span>`, '#059669', 'trending-up', 'col-span-2', netCls, 'fees')}
-          ${kpiCardHtml_('Pendapatan Bruto', formatRupiah(cur.gross), (k.prev ? deltaChip_(cur.gross, k.prev.gross, true, prevLbl) + ' ' : '') + escapeHtml('Per sesi terlaksana • Kas masuk ' + fmtCompact_(cur.cash_in || 0)), '#0284c7', 'banknote', '', '', 'billing')}
+          ${kpiCardHtml_('Pendapatan Bruto', formatRupiah(cur.gross), (k.prev ? deltaChip_(cur.gross, k.prev.gross, true, prevLbl) + ' ' : '') + escapeHtml('• Per sesi terlaksana • Kas masuk ' + fmtCompact_(cur.cash_in || 0)), '#0284c7', 'banknote', '', '', 'billing')}
           ${kpiCardHtml_('Fee Terapis', formatRupiah(cur.therapist_fee), fmtPct_(pct_(cur.therapist_fee, cur.gross)) + ' dari bruto', '#7c3aed', 'users', '', '', 'fees')}
           ${kpiCardHtml_('Fee Admin', formatRupiah(cur.admin_fee), escapeHtml(adminSub), '#d97706', 'user-check', '', '', 'fees')}
           ${kpiCardHtml_('Pengeluaran RTC', formatRupiah(cur.expenses), fmtPct_(pct_(cur.expenses, cur.gross)) + ' dari bruto', '#e11d48', 'receipt', '', '', 'fees')}
@@ -9372,7 +9374,7 @@ const RTC_STANDARD_POSITIONS = [
       }
       const ymList = c.months || [];
       const exp = (cur.expense_items || []).slice(0, 5);
-      const th = (cur.therapist_items || []).slice(0, 5);
+      const th = (cur.therapist_items || []).slice().sort((a, b) => b.fee - a.fee).slice(0, 5);
       const bar = (label, val, pctv, color, sub) => `
         <div class="py-1.5">
           <div class="flex items-center justify-between gap-2 text-xs"><span class="font-semibold text-slate-800 truncate">${escapeHtml(label)}</span><span class="text-slate-700 shrink-0">${formatRupiah(val)} <span class="text-slate-400">• ${fmtPct_(pctv)}</span></span></div>
@@ -9730,6 +9732,6 @@ const RTC_STANDARD_POSITIONS = [
         <table style="width:100%;border-collapse:collapse;font-size:10.5px;"><tbody>${exps.length ? exps.map(x => `<tr><td style="${tdl}width:90px;">${dShort(x.date)}</td><td style="${tdl}">${escapeHtml(x.description)}</td><td style="${td}width:120px;">${R(x.amount)}</td></tr>`).join('') : `<tr><td style="${tdl}color:#64748b;">Tidak ada pengeluaran pada periode ini.</td></tr>`}
           <tr style="font-weight:700;background:#f1f5f9;"><td colspan="2" style="${tdl}">TOTAL</td><td style="${td}">${R(t.expenses)}</td></tr></tbody></table>
       </body></html>`;
-      openPrintSheet('Pembukuan RTC — ' + periode, html, 'pembukuan-rtc-' + (/^\d{4}$/.test(String(data.range)) ? data.range : '12-bulan'));
+      openPrintSheet('Pembukuan RTC — ' + periode, html, fnameV98_(['Pembukuan RTC', periode]));
     }
 

@@ -1,13 +1,13 @@
 /* ============================================================================
- * RTC CARE — Service Worker (V97)
+ * RTC CARE — Service Worker (V98)
  * Tujuan: syarat PWA + buka cepat + cangkang aplikasi tetap terbuka saat offline.
  * DATA KLINIS TIDAK PERNAH DISIMPAN DI SINI: permintaan ke Google Apps Script
  * (script.google.com) dan semua permintaan non-GET dilewatkan langsung ke jaringan.
  * Naikkan VERSION setiap rilis agar cache lama dibuang.
  * ============================================================================ */
-const VERSION = 'V97';
-// BUILD = token cache berkas; berbeda dari versi sebelumnya agar perangkat mengambil berkas V97
-const BUILD = 'V97';
+const VERSION = 'V98';
+// BUILD = token cache berkas; berbeda dari versi sebelumnya agar perangkat mengambil berkas V98
+const BUILD = 'V98';
 const CACHE = 'rtc-care-' + BUILD;
 const FONT_CACHE = 'rtc-care-fonts';
 const CORE = [
@@ -15,6 +15,8 @@ const CORE = [
   './index.html',
   './manifest.json',
   './css/style.css?v=' + BUILD,
+  './css/v98.css?v=' + BUILD,
+  './js/v98.js?v=' + BUILD,
   './css/theme76.css?v=' + BUILD,
   './css/pwa.css?v=' + BUILD,
   './css/ui77.css?v=' + BUILD,
@@ -167,7 +169,7 @@ self.addEventListener('push', function (event) {
     }).catch(generic)
   );
 });
-/* V97: browser mengganti langganan push -> daftarkan alamat baru tanpa campur tangan pengguna */
+/* V98: browser mengganti langganan push -> daftarkan alamat baru tanpa campur tangan pengguna */
 self.addEventListener('pushsubscriptionchange', function (event) {
   event.waitUntil(pushConfig().then(function (conf) {
     if (!conf) return;
