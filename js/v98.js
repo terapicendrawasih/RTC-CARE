@@ -2,7 +2,7 @@
 (function () {
 'use strict';
 var NAVY=[15,23,42],SLATE=[100,116,139],LINE=[226,232,240],M=12,libs={},fonts=null,logo=null;
-function js(f){return libs[f]||(libs[f]=new Promise(function(ok,no){var s=document.createElement('script');s.src='js/vendor/'+f+'?v=V98.2';s.onload=ok;s.onerror=function(){delete libs[f];s.remove();no(new Error('Pustaka ekspor gagal dimuat. Periksa koneksi.'));};document.head.appendChild(s);}));}
+function js(f){return libs[f]||(libs[f]=new Promise(function(ok,no){var s=document.createElement('script');s.src='js/vendor/'+f+'?v=V98.3';s.onload=ok;s.onerror=function(){delete libs[f];s.remove();no(new Error('Pustaka ekspor gagal dimuat. Periksa koneksi.'));};document.head.appendChild(s);}));}
 function b64(f){return fetch('fonts/'+f+'.ttf').then(function(r){if(!r.ok)throw new Error('Huruf gagal dimuat.');return r.arrayBuffer();}).then(function(b){var a=new Uint8Array(b),s='',i=0;for(;i<a.length;i+=32768)s+=String.fromCharCode.apply(null,a.subarray(i,i+32768));return btoa(s);});}
 var FN=['DMSans-Regular','DMSans-Bold','Jakarta-Regular','Jakarta-Bold'];
 function ready(){return js('jspdf.umd.min.js').then(function(){return js('jspdf.plugin.autotable.min.js');}).then(function(){return fonts||Promise.all(FN.map(b64)).then(function(x){fonts=x;return fetch('icons/logo-mark-160.png').then(function(r){return r.blob();}).then(function(bl){return new Promise(function(ok){var f=new FileReader();f.onload=function(){logo=f.result;ok(x);};f.readAsDataURL(bl);});}).catch(function(){return x;});});});}
@@ -31,23 +31,40 @@ function rowsOf(t,sel){return Array.prototype.map.call(t.querySelectorAll(sel),f
 /* urai menjadi daftar: {t:teks} | {tb:tabel}; kartu berbingkai = satu kelompok */
 function parse(el,out){Array.prototype.forEach.call(el.childNodes,function(c){
  if(c.nodeType===3){var s=c.textContent.trim();if(s)out.push({t:s});return;}
- if(c.nodeType!==1||/^(STYLE|SCRIPT|BUTTON)$/.test(c.tagName)||c.classList.contains('no-print'))return;
+ if(c.nodeType!==1||/^(STYLE|SCRIPT|BUTTON)$/.test(c.tagName)||c.classList.contains('no-print')||c.classList.contains('v98-kop'))return;
  if(c.tagName==='TABLE'){out.push({tb:c});return;}
  var st=c.getAttribute('style')||'';
  if(/(^|;)\s*border:\s*1px/.test(st)&&hasBlock(c)){var g=[];parse(c,g);out.push({g:g});return;}
  if(c.children.length===2&&/^TOTAL/.test(c.children[0].textContent.trim())&&/display:\s*flex/.test(st)){out.push({total:[cellText(c.children[0]),cellText(c.children[1])]});return;}
- if(c.classList.contains('rtc-preserve-text')){out.push({t:c.innerText!==undefined&&c.isConnected?c.innerText:cellText(c)});return;}
+ if(c.classList.contains('rtc-preserve-text')){out.push({body:(c.tagName==='LI'?'- ':'')+cellText(c)});return;}
  if(!hasBlock(c)){var x=cellText(c);if(x)out.push({t:x,h:/^H\d$/.test(c.tagName),b:/^STRONG|^B$/.test(c.tagName)||/font-weight:\s*(700|800|bold)/.test(st)});return;}
  if(/display:\s*flex/.test(st)){var kids=Array.prototype.filter.call(c.children,function(k){return k.tagName!=='BUTTON'&&!k.classList.contains('no-print');}),lines=function(k){return cellText(k).split('\n').map(function(x){return x.trim();}).filter(Boolean);};
   if(kids.length>1&&kids.every(function(k){return /(^|;)\s*border:\s*1px/.test(k.getAttribute('style')||'');}))out.push({cards:kids.map(lines)});else out.push({lr:[lines(kids[0]||c),kids.length>1?lines(kids[kids.length-1]):[]]});return;}
  parse(c,out);});return out;}
 var probe;
+/* isi teks: nomor/butir dengan indentasi gantung */
+function body_(d,text,y,space){var W=d.internal.pageSize.getWidth();
+ clean(text).split('\n').forEach(function(line){line=line.trim();if(!line)return;var m=/^(\d{1,2}[.)]|[-•])\s*(\S.*)$/.exec(line),num=m&&/^\d/.test(m[1]),x=M+3,mark='';
+  if(m){mark=num?m[1]:'•';line=m[2];x=num?M+10:M+14;}
+  d.setFont('DMSans','normal').setFontSize(9.2);var ls=d.splitTextToSize(line,W-M-3-x);
+  ls.forEach(function(l,i){y=space(4.7,y);if(!i&&mark){d.setFont('DMSans',num?'bold':'normal').setFontSize(9.2).setTextColor.apply(d,num?NAVY:SLATE);d.text(mark,x-(num?6.5:3.5),y+3.6);}
+   T(d,l,x,y+3.6,9.2,[51,65,85]);y+=4.7;});y+=0.6;});
+ return y+1.4;}
+var cont=null;
 function render(d,items,y,measuring){var W=d.internal.pageSize.getWidth(),H=d.internal.pageSize.getHeight(),CW=W-2*M;
- function space(n){if(y+n>H-12){d.addPage();y=14;}}
+ function space(n){if(y+n>H-14){d.addPage();y=14;if(cont&&!measuring){T(d,cont+'  (lanjutan)',M,y+3,8.5,SLATE,true);y+=7;}}}
+ var sp=function(n,at){y=at;space(n);return y;};
  items.forEach(function(it,ix){var nx=items[ix+1];
+  if(it.skip)return;
+  if(it.t&&/^(Sesi|Asesmen|Evaluasi|Rencana)\s*#\d/.test(it.t)){var st=nx&&nx.t&&/Status Publikasi/.test(nx.t)?nx:null;if(st)st.skip=true;var ls=it.t.split('\n').map(function(x){return x.trim();}).filter(Boolean);it={lr:[ls.slice(0,1),st?[st.t.trim()]:ls.slice(1)]};}
   if(it.h&&nx&&nx.tb){var nr=nx.tb.querySelectorAll('tr').length;if(nr<=8)space(14+nr*9);}
-  if(it.g){if(!measuring){probe.addPage('a4',W>H?'l':'p');var p0=probe.internal.getNumberOfPages(),h=render(probe,it.g,14,true)-14;if(probe.internal.getNumberOfPages()===p0&&h<H*0.6)space(h+3);}y=render(d,it.g,y+1,measuring)+3;return;}
+  if(it.g){cont=measuring?cont:null;if(!measuring){probe.addPage('a4',W>H?'l':'p');var p0=probe.internal.getNumberOfPages(),h=render(probe,it.g,14,true)-14;if(probe.internal.getNumberOfPages()===p0&&h<H*0.6)space(h+3);}y=render(d,it.g,y+1,measuring)+3;if(!measuring)cont=null;return;}
   if(it.total){space(13);d.setFillColor.apply(d,NAVY).roundedRect(M,y,CW,10,1.5,1.5,'F');T(d,it.total[0],M+3,y+6.5,10,[255,255,255],true);T(d,it.total[1],W-M-3,y+6.5,11,[255,255,255],true,{align:'right'});y+=14;return;}
+  if(it.body!==undefined){y=body_(d,it.body,y,sp);return;}
+  if(it.h&&/^\d+\.\s/.test(it.t)){space(30);y+=2;d.setFillColor(241,245,249).rect(M,y,CW,8.5,'F');d.setFillColor.apply(d,NAVY).rect(M,y,1.4,8.5,'F');T(d,clean(it.t),M+4,y+5.8,10.5,NAVY,true);y+=12;return;}
+  if(it.lr&&/^(Sesi|Asesmen|Evaluasi|Rencana)\s*#/.test(it.lr[0][0]||'')){space(32);var right=clean(it.lr[1].join(' ')).replace(/\bpublished\b/i,'Dipublikasikan');
+   d.setFillColor(236,253,245).rect(M,y,CW,9,'F');d.setFillColor(4,120,87).rect(M,y,1.4,9,'F');T(d,clean(it.lr[0].join(' ')),M+4,y+6,9.6,NAVY,true);T(d,right,W-M-3,y+6,7.8,[4,120,87],false,{align:'right'});y+=12;if(!measuring)cont=it.lr[0][0].split(':')[0]+' '+(it.lr[0][0].split(':')[1]||'').split('•')[0].trim();return;}
+  if(it.b&&nx&&nx.body!==undefined){space(16);var lab=clean(it.t).replace(/:\s*$/,'').toUpperCase();T(d,lab,M+3,y+4,8.4,[4,120,87],true);var tw=d.getTextWidth(lab);d.setDrawColor.apply(d,LINE).setLineWidth(0.3).line(M+6+tw,y+3,W-M-3,y+3);y+=6.5;return;}
   if(it.cards){var cw=(CW-3*(it.cards.length-1))/it.cards.length;space(18);it.cards.forEach(function(c,i){var x=M+i*(cw+3);d.setDrawColor.apply(d,LINE).roundedRect(x,y,cw,15,2,2);T(d,clean(c[0]),x+3,y+5,7.5,SLATE);T(d,clean(c.slice(1).join(' ')),x+3,y+11.5,11,NAVY,true);});y+=19;return;}
   if(it.lr){d.setFont('Jakarta','bold').setFontSize(10);var L=[],R=it.lr[1];it.lr[0].forEach(function(t){L=L.concat(d.splitTextToSize(clean(t),R.length?CW*0.68:CW));});var rows=Math.max(L.length,R.length);space(rows*4.6+18);
    for(var i=0;i<rows;i++){if(L[i])T(d,L[i],M,y+4,i?8.5:10,i?SLATE:NAVY,!i);if(R[i])T(d,clean(R[i]),W-M,y+4,i?8.5:10,i?SLATE:[4,120,87],!i,{align:'right'});y+=4.6;}y+=2;return;}
@@ -64,11 +81,21 @@ function render(d,items,y,measuring){var W=d.internal.pageSize.getWidth(),H=d.in
   var lines=d.splitTextToSize(clean(it.t),CW);if(it.h)space(lines.length*lh+18);
   lines.forEach(function(l){space(lh);T(d,l,M,y+lh*0.8,size,NAVY,it.h||it.b);y+=lh;});y+=1.6;});
  return y;}
-function htmlPdf(html,name){return ready().then(function(){var doc=new DOMParser().parseFromString(html,'text/html');var land=/ledger|Rincian Layanan Terlaksana/.test(html),d=newDoc(land);probe=newDoc(land);if(logo)d.addImage(logo,'PNG',M,8,15,15);render(d,parse(doc.body,[]),logo?26:14);probe=null;return finish(d,name.replace(/_/g,'  |  '),name);});}
+var KOP=['PRAKTIK MANDIRI TERAPI WICARA','Linda Puspitasari, A.Md.TW','Puri Jaya, Sukamantri','Pasar kemis, Kabupaten Tangerang, Banten','No. HP. 085712599162'];
+function isKlinis(html){return html.indexOf('Laporan Rekam Klinis')>=0;}
+var kopFont=null;
+function kopFonts(){return kopFont||(kopFont=Promise.all(['Carlito-Regular','Carlito-Bold'].map(b64)).catch(function(e){kopFont=null;throw e;}));}
+var KOP2=['HOME THERAPY CENDRAWASIH','Rumah Terapi Cendrawasih','Puri Jaya, Sukamantri','Pasar kemis, Kabupaten Tangerang, Banten'];
+function kopTw(name){return !/\b(SI|OT)\s*$/.test(String(name||''));}
+function drawKop(d,f,tw){['normal','bold'].forEach(function(st,i){var n='Carlito-'+st+'.ttf';d.addFileToVFS(n,f[i]);d.addFont(n,'Carlito',st);});var W=d.internal.pageSize.getWidth();
+ d.setTextColor(0,0,0);if(!tw&&logo)d.addImage(logo,'PNG',17,13,25,25);(tw?KOP:KOP2).forEach(function(t,i){d.setFont('Carlito',i<(tw?2:1)?'bold':'normal').setFontSize(!tw&&!i?17:14).text(t,W/2,17+i*(tw?5.8:6.2),{align:'center'});});
+ d.setDrawColor(0,0,0).setLineWidth(0.8).line(15,43.5,W-15,43.5);}
+function kopHtml(tw){return '<div class="v98-kop" style="text-align:center;font-family:Carlito,Calibri,sans-serif;color:#000;font-size:14pt;line-height:1.2;border-bottom:3px solid #000;padding-bottom:6px;margin-bottom:14px">'+(tw?'':'<img src="icons/logo-mark-160.png" alt="" style="height:56px">')+(tw?KOP:KOP2).map(function(t,i){return '<div style="font-weight:'+(i<(tw?2:1)?700:400)+'">'+t+'</div>';}).join('')+'</div>';}
+function htmlPdf(html,name){var klinis=isKlinis(html);return Promise.all([ready(),klinis?kopFonts():null]).then(function(res){var doc=new DOMParser().parseFromString(html,'text/html');var land=/ledger|Rincian Layanan Terlaksana/.test(html),d=newDoc(land);probe=newDoc(land);var items=parse(doc.body,[]),old=M;try{if(klinis){M=15;drawKop(d,res[1],kopTw(name));if(items[0]&&items[0].t){T(d,clean(items[0].t),d.internal.pageSize.getWidth()/2,52,13,NAVY,true,{align:'center'});items.shift();}render(d,items,56);}else{if(logo)d.addImage(logo,'PNG',M,8,15,15);render(d,items,logo?26:14);}}finally{M=old;probe=null;}return finish(d,name.replace(/_/g,'  |  '),name);});}
 function busy(btn,job){var l=btn&&btn.textContent;if(btn){btn.disabled=true;btn.textContent='Menyiapkan...';}
  return job().catch(function(e){showToast(e.message||'Ekspor gagal.','error');}).then(function(){if(btn){btn.disabled=false;btn.textContent=l;}});}
 var openSheet=window.openPrintSheet;
-window.openPrintSheet=function(title,html,base){html=fmtHtml(html);openSheet(title,html,base);var s=document.getElementById('print-sheet');if(!s)return;
+window.openPrintSheet=function(title,html,base){html=fmtHtml(html,base);openSheet(title,html,base);var s=document.getElementById('print-sheet');if(!s)return;
  var pdf=s.querySelector('#ps-pdf');pdf.onclick=function(){busy(pdf,function(){return htmlPdf(html,base).then(function(r){deliver(r.blob,r.name);});});};
  var pr=s.querySelector('#ps-print'),old=pr.onclick;pr.onclick=function(){var t=document.title;document.title=base;old.call(this);setTimeout(function(){document.title=t;},1500);};
  ready().catch(function(){});};
@@ -151,8 +178,9 @@ function fmt(s){return String(s).split('\n').map(function(l){var t=l.trim(),m;
  if((m=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(t)))return tgl(m[3]+'-'+m[2]+'-'+m[1]);
  if(/^\d{4}-\d{2}-\d{2}$/.test(t))return tgl(t);
  if(/^\d{1,2}[:.]\d{2}(\s*[–-]\s*\d{1,2}[:.]\d{2})?$/.test(t))return t.split(/\s*[–-]\s*/).map(hm).join('–');
- return l.replace(/(Dicetak: )(\d{4}-\d{2}-\d{2})/,function(a,b,c){return b+tgl(c);}).replace(/( \d{4}) \(\d{4}-\d{2}\)/,'$1').replace(/^(\d{4})-(\d{2})( •)/,function(a,y,b,c){return BULAN[+b-1]+' '+y+c;});}).join('\n');}
-function fmtHtml(html){var doc=new DOMParser().parseFromString(html,'text/html'),w=doc.createTreeWalker(doc.body,4),n;while((n=w.nextNode())){var v=fmt(n.nodeValue);if(v!==n.nodeValue)n.nodeValue=v;}return '<!doctype html>'+doc.documentElement.outerHTML;}
+ return l.replace(/(sejak )(\d{4}-\d{2}-\d{2})/,function(a,b,c){return b+tgl(c);}).replace(/(Dicetak: )(\d{4}-\d{2}-\d{2})/,function(a,b,c){return b+tgl(c);}).replace(/( \d{4}) \(\d{4}-\d{2}\)/,'$1').replace(/^(\d{4})-(\d{2})( •)/,function(a,y,b,c){return BULAN[+b-1]+' '+y+c;});}).join('\n');}
+function fmtHtml(html,base){var doc=new DOMParser().parseFromString(html,'text/html'),w=doc.createTreeWalker(doc.body,4),n;while((n=w.nextNode())){var v=fmt(n.nodeValue);if(v!==n.nodeValue)n.nodeValue=v;}if(isKlinis(html)){Array.prototype.forEach.call(doc.body.querySelectorAll('div,p'),function(e){if(/^RTC CARE\s*[—-]\s*Home Therapy Cendrawasih$/.test(e.textContent.trim()))e.remove();});doc.body.insertAdjacentHTML('afterbegin',kopHtml(kopTw(base)));}
+ return '<!doctype html>'+doc.documentElement.outerHTML;}
 function ymd(t){return new Date(t).toISOString().slice(0,10);}
 function ms(s){return Date.parse(s+'T00:00:00Z');}
 function id(s){return s.slice(8)+'/'+s.slice(5,7)+'/'+s.slice(0,4);}
