@@ -2,7 +2,7 @@
 (function () {
 'use strict';
 var NAVY=[15,23,42],SLATE=[100,116,139],LINE=[226,232,240],M=12,libs={},fonts=null,logo=null;
-function js(f){return libs[f]||(libs[f]=new Promise(function(ok,no){var s=document.createElement('script');s.src='js/vendor/'+f+'?v=V98.3';s.onload=ok;s.onerror=function(){delete libs[f];s.remove();no(new Error('Pustaka ekspor gagal dimuat. Periksa koneksi.'));};document.head.appendChild(s);}));}
+function js(f){return libs[f]||(libs[f]=new Promise(function(ok,no){var s=document.createElement('script');s.src='js/vendor/'+f+'?v=V98.5';s.onload=ok;s.onerror=function(){delete libs[f];s.remove();no(new Error('Pustaka ekspor gagal dimuat. Periksa koneksi.'));};document.head.appendChild(s);}));}
 function b64(f){return fetch('fonts/'+f+'.ttf').then(function(r){if(!r.ok)throw new Error('Huruf gagal dimuat.');return r.arrayBuffer();}).then(function(b){var a=new Uint8Array(b),s='',i=0;for(;i<a.length;i+=32768)s+=String.fromCharCode.apply(null,a.subarray(i,i+32768));return btoa(s);});}
 var FN=['DMSans-Regular','DMSans-Bold','Jakarta-Regular','Jakarta-Bold'];
 function ready(){return js('jspdf.umd.min.js').then(function(){return js('jspdf.plugin.autotable.min.js');}).then(function(){return fonts||Promise.all(FN.map(b64)).then(function(x){fonts=x;return fetch('icons/logo-mark-160.png').then(function(r){return r.blob();}).then(function(bl){return new Promise(function(ok){var f=new FileReader();f.onload=function(){logo=f.result;ok(x);};f.readAsDataURL(bl);});}).catch(function(){return x;});});});}
@@ -167,6 +167,27 @@ function dashXlsx(){var x=dash();return xbook().then(function(wb){var ws=sheet(w
 window.v98Dash=function(btn,type){busy(btn,type==='pdf'?dashPdf:dashXlsx);};
 var cashHtml=window.cashClusterHtml_;
 window.cashClusterHtml_=function(){var h=cashHtml();if(!(STATE.ownerDash||{}).cash)return h;return '<div class="v98-bar"><button type="button" onclick="v98Dash(this,\'pdf\')">Ekspor PDF</button><button type="button" onclick="v98Dash(this,\'xlsx\')">Ekspor Excel</button></div>'+h;};
+/* ---------- Owner: pengajuan supervisi tertinggal ---------- */
+var stale=[];
+function txt(v){return '<p class="rtc-preserve-text">'+escapeHtml(v||'-')+'</p>';}
+function ver(t,o){return '<div class="v98-ver"><b>'+t+'</b><small>Aktivitas</small>'+txt(o.activity)+'<small>Respons</small>'+txt(o.response)+'<small>Home Program</small>'+txt(o.home)+'</div>';}
+function when(s){var m=/^(\d{4}-\d{2}-\d{2})/.exec(String(s||''));return m?tgl(m[1]):'-';}
+window.v98StaleOpen=async function(btn){btn.disabled=true;btn.textContent='Memeriksa...';
+ var res=await callServer('getStaleSupervision',{token:STATE.token}).catch(function(){return null;});btn.disabled=false;btn.textContent='Periksa pengajuan tertinggal';
+ if(!res||!res.success){showToast((res&&res.message)||'Gagal memeriksa. Pastikan Kode.gs terbaru sudah di-deploy.','error');return;}
+ stale=(res.data&&res.data.rows)||[];
+ if(!stale.length){showToast('Tidak ada pengajuan tertinggal.','success');return;}
+ openModal('Pengajuan Tertinggal ('+stale.length+')','<p class="v98-note">Sesi berikut sudah punya versi lebih baru yang disetujui. Menutup pengajuan lama tidak menghapus rekam klinis dan tidak mengirim notifikasi.</p>'+stale.map(function(r,i){return '<div class="v98-stale-row"><label><input type="checkbox" data-v98s="'+i+'" onchange="v98StaleCount()"><span><b>'+escapeHtml(r.patient_name)+' · '+escapeHtml(r.service)+'</b><small>Sesi '+when(r.session_date)+(r.start_time?' '+escapeHtml(r.start_time):'')+'</small><small>Tertinggal: diajukan '+when(r.submitted_at)+' · Disetujui: '+when(r.published_at)+'</small></span></label><details><summary>Bandingkan isi</summary><div class="v98-cmp">'+ver('Tertinggal (akan ditutup)',r.old)+ver('Tayang di wali (tetap)',r.cur)+'</div></details></div>';}).join('')+'<div class="v98-bar"><button type="button" id="v98-close" class="v98-main" disabled onclick="v98StaleClose(this)">Tutup pengajuan terpilih</button></div>',{size:'xl'});};
+window.v98StaleCount=function(){var n=document.querySelectorAll('[data-v98s]:checked').length,b=document.getElementById('v98-close');if(!b)return;b.disabled=!n;delete b.dataset.sure;b.textContent='Tutup pengajuan terpilih'+(n?' ('+n+')':'');};
+window.v98StaleClose=async function(btn){if(!btn.dataset.sure){btn.dataset.sure='1';btn.textContent='Ya, tutup sekarang (tekan sekali lagi)';return;}
+ var ids=Array.prototype.map.call(document.querySelectorAll('[data-v98s]:checked'),function(c){return stale[+c.dataset.v98s].id;});btn.disabled=true;btn.textContent='Menutup...';
+ var res=await callServer('closeStaleSupervision',{token:STATE.token,ids:ids}).catch(function(){return null;});
+ if(!res||!res.success){showToast((res&&res.message)||'Gagal menutup. Coba lagi.','error');btn.disabled=false;delete btn.dataset.sure;btn.textContent='Tutup pengajuan terpilih';return;}
+ showToast(res.message,'success');closeModal();if(STATE.cache&&STATE.cache.clear)STATE.cache.clear();if(supBox)renderSupervisionView(supBox);};
+var supBox,supView=window.renderSupervisionView;
+function supButton(){var c=supBox;if(!c||STATE.activeTab!=='supervision'||!STATE.user||STATE.user.activeRole!=='owner'||c.querySelector('.v98-stale'))return;
+ c.insertAdjacentHTML('afterbegin','<div class="v98-bar v98-stale"><button type="button" onclick="v98StaleOpen(this)">Periksa pengajuan tertinggal</button></div>');}
+window.renderSupervisionView=function(c){if(supBox!==c){supBox=c;new MutationObserver(supButton).observe(c,{childList:true});}var r=supView(c);supButton();return r;};
 /* ---------- Histori penjadwalan (Owner & Admin) ---------- */
 var H={view:null,day:null,from:null,to:null,rows:[],seq:0,on:false};
 function hm(t){var m=String(t||'').match(/(\d{1,2})[:.](\d{2})/);if(!m)return '';var h=+m[1];if(h>=1&&h<7)h+=12;return ('0'+h).slice(-2)+':'+m[2];}
