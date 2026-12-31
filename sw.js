@@ -7,7 +7,7 @@
  * ============================================================================ */
 const VERSION = 'V98';
 // BUILD = token cache berkas; berbeda dari versi sebelumnya agar perangkat mengambil berkas V98
-const BUILD = 'V99.2';
+const BUILD = 'V99.3';
 const CACHE = 'rtc-care-' + BUILD;
 const FONT_CACHE = 'rtc-care-fonts';
 const CORE = [
