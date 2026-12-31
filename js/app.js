@@ -3448,7 +3448,7 @@
                   <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(t.full_name || '-')} <span style="color:#92400e;font-size:10px;">(Admin)</span></td>
                   <td style="padding:8px;border-bottom:1px solid #e2e8f0;font-size:11px;">Gaji Pokok ${formatRupiah(ad.base)} • Kehadiran ${formatRupiah(ad.attendance_total)} • Over Time ${formatRupiah(ad.ot_total)}</td>
                   <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">-</td>
-                  <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">${Number(ad.attendance_days || 0)} hari hadir (${Number(ad.attendance_days_weekday || 0)} weekday, ${Number(ad.attendance_days_weekend || 0)} weekend) / ${Number(ad.ot_hours || 0)} jam OT</td>
+                  <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">${Number(ad.attendance_days || 0)} hari hadir (${Number(ad.attendance_days_weekday || 0)} weekday, ${Number(ad.attendance_days_weekend || 0)} weekend${ad.attendance_days_holiday ? ', ' + ad.attendance_days_holiday + ' libur' : ''}) / ${Number(ad.ot_hours || 0)} jam OT</td>
                   <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;">${formatRupiah(t.total_fee || 0)}</td>
                 </tr>`;
               }
@@ -8615,7 +8615,7 @@ const RTC_STANDARD_POSITIONS = [
               <span class="text-xs font-semibold text-slate-900">${escapeHtml(a.full_name)}</span>
               ${a.is_configured ? '' : '<span class="px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[10px] font-semibold">Belum diatur</span>'}
             </div>
-            <div class="text-[11px] text-slate-500 mt-0.5">Gaji Pokok <strong class="text-slate-800">${formatRupiah(a.base_salary)}</strong>/bulan • Kehadiran Weekday <strong class="text-slate-800">${formatRupiah(a.attendance_fee)}</strong>/hari • Weekend <strong class="text-slate-800">${formatRupiah(a.attendance_fee_weekend !== undefined ? a.attendance_fee_weekend : a.attendance_fee)}</strong>/hari • Over Time <strong class="text-amber-700">${formatRupiah(a.overtime_fee)}</strong>/jam</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">Gaji Pokok <strong class="text-slate-800">${formatRupiah(a.base_salary)}</strong>/bulan • Kehadiran Weekday <strong class="text-slate-800">${formatRupiah(a.attendance_fee)}</strong>/hari • Weekend <strong class="text-slate-800">${formatRupiah(a.attendance_fee_weekend !== undefined ? a.attendance_fee_weekend : a.attendance_fee)}</strong>/hari • Libur Nasional <strong class="text-slate-800">${formatRupiah(a.attendance_fee_holiday || 0)}</strong>/hari • Over Time <strong class="text-amber-700">${formatRupiah(a.overtime_fee)}</strong>/jam</div>
             ${feeHistoryLine_('adm', a.employee_id)}
           </div>
           <div class="flex items-center gap-1 shrink-0">
@@ -8665,6 +8665,11 @@ const RTC_STANDARD_POSITIONS = [
               <p class="text-[10px] text-slate-500 mt-0.5">Sabtu–Minggu</p>
             </div>
             <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Kehadiran Libur Nasional / hari (Rp)</label>
+              <input type="number" inputmode="numeric" id="ac-att-hol" min="0" placeholder="Kosong = sama dengan Weekend" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
+              <p class="text-[10px] text-slate-500 mt-0.5">Dipakai untuk hari yang dikoreksi menjadi Libur Nasional</p>
+            </div>
+            <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Over Time / jam (Rp) *</label>
               <input type="number" inputmode="numeric" id="ac-ot" required min="0" value="0" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
             </div>
@@ -8689,6 +8694,7 @@ const RTC_STANDARD_POSITIONS = [
       set('ac-att', found ? found.attendance_fee : 0);
       set('ac-att-we', found ? (found.attendance_fee_weekend !== undefined ? found.attendance_fee_weekend : found.attendance_fee) : 0);
       set('ac-ot', found ? found.overtime_fee : 0);
+      const hol = document.getElementById('ac-att-hol'); if (hol) hol.value = found && found.attendance_fee_holiday !== undefined ? found.attendance_fee_holiday : '';
     }
 
     async function handleAdminCompSubmit(e) {
@@ -8703,6 +8709,7 @@ const RTC_STANDARD_POSITIONS = [
         fee_per_session: document.getElementById('ac-base').value,
         attendance_fee: document.getElementById('ac-att').value,
         attendance_fee_weekend: document.getElementById('ac-att-we').value,
+        attendance_fee_holiday: document.getElementById('ac-att-hol').value,
         no_show_fee: document.getElementById('ac-ot').value
       });
       if (res && res.success) {
@@ -8736,7 +8743,7 @@ const RTC_STANDARD_POSITIONS = [
       }
       const mb = (r.monthly_breakdown || []).find(x => String(x.year_month) === ym);
       if (!mb) return { isAdmin: isAdmin, fee: 0, sessions: 0, noshow: 0, admin: null, chips: [], empty: true };
-      const a = mb.admin ? { base_total: mb.admin.base, attendance_days: mb.admin.attendance_days, attendance_days_weekday: mb.admin.attendance_days_weekday, attendance_days_weekend: mb.admin.attendance_days_weekend, attendance_total: mb.admin.attendance_total, ot_hours: mb.admin.ot_hours, ot_total: mb.admin.ot_total, total: mb.admin.total } : null;
+      const a = mb.admin ? { base_total: mb.admin.base, attendance_days: mb.admin.attendance_days, attendance_days_weekday: mb.admin.attendance_days_weekday, attendance_days_weekend: mb.admin.attendance_days_weekend, attendance_days_holiday: mb.admin.attendance_days_holiday, attendance_total: mb.admin.attendance_total, ot_hours: mb.admin.ot_hours, ot_total: mb.admin.ot_total, total: mb.admin.total } : null;
       return {
         isAdmin: isAdmin, fee: Number(mb.total_fee || 0), sessions: Number(mb.completed_sessions || 0), noshow: Number(mb.noshow_sessions || 0), admin: a,
         chips: Object.keys(mb.services_by_code || {}).filter(c => c !== 'ADMIN').map(c => {
@@ -8749,7 +8756,7 @@ const RTC_STANDARD_POSITIONS = [
 
     function adminLine_(a) {
       if (!a) return '';
-      return 'Gaji Pokok ' + formatRupiah(a.base_total) + ' • Kehadiran ' + Number(a.attendance_days || 0) + ' hari' + (a.attendance_days_weekend !== undefined ? ' (' + Number(a.attendance_days_weekday || 0) + ' weekday, ' + Number(a.attendance_days_weekend || 0) + ' weekend)' : '') + ' (' + formatRupiah(a.attendance_total) + ') • Over Time ' + Number(a.ot_hours || 0) + ' jam (' + formatRupiah(a.ot_total) + ')';
+      return 'Gaji Pokok ' + formatRupiah(a.base_total) + ' • Kehadiran ' + Number(a.attendance_days || 0) + ' hari' + (a.attendance_days_weekend !== undefined ? ' (' + Number(a.attendance_days_weekday || 0) + ' weekday, ' + Number(a.attendance_days_weekend || 0) + ' weekend' + (a.attendance_days_holiday ? ', ' + a.attendance_days_holiday + ' libur' : '') + ')' : '') + ' (' + formatRupiah(a.attendance_total) + ') • Over Time ' + Number(a.ot_hours || 0) + ' jam (' + formatRupiah(a.ot_total) + ')';
     }
 
     function feeRecapInnerHtml_() {
@@ -8856,21 +8863,21 @@ const RTC_STANDARD_POSITIONS = [
       const sel = ym === 'ALL' ? null : months.find(m => m.year_month === ym);
       const t = tr.admin_totals || {};
       const sum = sel
-        ? { base: sel.base, days: sel.attendance_days, wd: sel.attendance_days_weekday || 0, we: sel.attendance_days_weekend || 0, att: sel.attendance_total, oth: sel.ot_hours, ot: sel.ot_total, total: sel.total }
-        : { base: t.base_total || 0, days: t.attendance_days || 0, wd: t.attendance_days_weekday || 0, we: t.attendance_days_weekend || 0, att: t.attendance_total || 0, oth: t.ot_hours || 0, ot: t.ot_total || 0, total: t.total || 0 };
+        ? { base: sel.base, days: sel.attendance_days, wd: sel.attendance_days_weekday || 0, we: sel.attendance_days_weekend || 0, hol: sel.attendance_days_holiday || 0, att: sel.attendance_total, oth: sel.ot_hours, ot: sel.ot_total, total: sel.total }
+        : { base: t.base_total || 0, days: t.attendance_days || 0, wd: t.attendance_days_weekday || 0, we: t.attendance_days_weekend || 0, hol: t.attendance_days_holiday || 0, att: t.attendance_total || 0, oth: t.ot_hours || 0, ot: t.ot_total || 0, total: t.total || 0 };
       const years = Array.from(new Set(months.map(m => m.year_month.slice(0, 4)))).sort().reverse();
       const opts = '<option value="ALL"' + (ym === 'ALL' ? ' selected' : '') + '>Keseluruhan</option>' + years.map(y => `<optgroup label="Tahun ${y}">${months.filter(m => m.year_month.slice(0, 4) === y).map(m => `<option value="${m.year_month}" ${ym === m.year_month ? 'selected' : ''}>${escapeHtml(m.month_label)}</option>`).join('')}</optgroup>`).join('');
       const card = (label, val, sub, cls) => `<div class="p-2.5 rounded-xl border border-slate-200 bg-white"><div class="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">${label}</div><div class="text-sm font-bold ${cls || 'text-slate-900'} mt-0.5">${val}</div><div class="text-[10px] text-slate-500">${sub}</div></div>`;
       const daysHtml = !sel ? `<div class="space-y-1.5">${months.map(m => `
           <button type="button" onclick="setAdminDetailMonth('${m.year_month}')" class="w-full text-left p-2.5 rounded-lg border border-slate-100 bg-white hover:bg-slate-50 flex items-center justify-between gap-2 text-xs">
-            <div><span class="font-semibold text-slate-800">${escapeHtml(m.month_label)}</span><span class="text-slate-500"> • ${m.attendance_days} hari hadir (${m.attendance_days_weekday || 0} weekday, ${m.attendance_days_weekend || 0} weekend) • ${m.ot_hours} jam OT</span></div>
+            <div><span class="font-semibold text-slate-800">${escapeHtml(m.month_label)}</span><span class="text-slate-500"> • ${m.attendance_days} hari hadir (${m.attendance_days_weekday || 0} weekday, ${m.attendance_days_weekend || 0} weekend${m.attendance_days_holiday ? ', ' + m.attendance_days_holiday + ' libur' : ''}) • ${m.ot_hours} jam OT</span></div>
             <span class="font-bold text-emerald-700">${formatRupiah(m.total)}</span>
           </button>`).join('') || '<p class="text-xs text-slate-400">Belum ada data.</p>'}</div>`
         : `<div class="divide-y divide-slate-100 border border-slate-100 rounded-xl bg-white">${sel.days.length === 0 ? '<div class="p-3 text-xs text-slate-400">Belum ada hari kerja tercatat pada bulan ini.</div>' : sel.days.map(d => `
           <div class="p-2.5 flex items-center justify-between gap-2 ${d.present ? '' : 'bg-slate-50 opacity-80'}">
             <div class="min-w-0">
               <div class="text-xs font-semibold text-slate-900">${escapeHtml(dayLabel_(d.date))}
-                ${d.weekend ? '<span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200">Weekend</span>' : ''}<span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${d.source === 'MANUAL' ? 'bg-violet-50 text-violet-700 border border-violet-200' : 'bg-slate-100 text-slate-600'}">${d.source === 'MANUAL' ? 'Dikoreksi' : 'Otomatis'}</span>
+                ${d.holiday ? '<span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">Libur Nasional</span>' : ''}${d.weekend ? '<span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200">Weekend</span>' : ''}<span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${d.source === 'MANUAL' ? 'bg-violet-50 text-violet-700 border border-violet-200' : 'bg-slate-100 text-slate-600'}">${d.source === 'MANUAL' ? 'Dikoreksi' : 'Otomatis'}</span>
                 ${d.present ? '' : '<span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">Tidak dihitung</span>'}
               </div>
               <div class="text-[11px] text-slate-500">${d.start ? escapeHtml(d.start + '–' + d.end) + ' (' + durLabel_(d.minutes) + ')' : 'Jam kerja tidak tercatat'}${d.present && d.ot_hours > 0 ? ' • <strong class="text-amber-700">Lembur ' + d.ot_hours + ' jam</strong>' : ''}</div>
@@ -8894,7 +8901,7 @@ const RTC_STANDARD_POSITIONS = [
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
             ${card('Gaji Pokok', formatRupiah(sum.base), ym === 'ALL' ? 'seluruh bulan' : '1x per bulan')}
-            ${card('Kehadiran', formatRupiah(sum.att), sum.days + ' hari hadir • ' + sum.wd + ' weekday, ' + sum.we + ' weekend')}
+            ${card('Kehadiran', formatRupiah(sum.att), sum.days + ' hari hadir • ' + sum.wd + ' weekday, ' + sum.we + ' weekend' + (sum.hol ? ', ' + sum.hol + ' libur' : ''))}
             ${card('Over Time', formatRupiah(sum.ot), sum.oth + ' jam lembur')}
             ${card('Total', formatRupiah(sum.total), ym === 'ALL' ? 'keseluruhan' : escapeHtml(sel ? sel.month_label : ''), 'text-emerald-700')}
           </div>
@@ -8930,9 +8937,9 @@ const RTC_STANDARD_POSITIONS = [
         : months.map(m => {
           const list = (m.days || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
           const rows = list.map((d, i) => {
-            const unit = d.weekend ? n_(m.att_unit_weekend) : n_(m.att_unit_weekday);
+            const unit = d.holiday ? n_(m.att_unit_holiday) : d.weekend ? n_(m.att_unit_weekend) : n_(m.att_unit_weekday);
             const fee = d.present ? unit + n_(d.ot_hours) * n_(m.ot_unit) : 0;
-            const notes = [d.weekend ? 'Weekend' : 'Weekday'];
+            const notes = [d.holiday ? 'Libur Nasional' : d.weekend ? 'Weekend' : 'Weekday'];
             if (d.present && d.ot_hours > 0) notes.push('Lembur ' + d.ot_hours + ' jam (' + formatRupiah(n_(d.ot_hours) * n_(m.ot_unit)) + ')');
             if (d.source === 'MANUAL') notes.push('Dikoreksi');
             if (!d.present) notes.push('Tidak dihitung');
@@ -9011,6 +9018,12 @@ const RTC_STANDARD_POSITIONS = [
               </select>
             </div>
           </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Jenis Hari</label>
+            <select id="ad-type" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200">
+              ${[['', 'Otomatis (ikut kalender)'], ['WEEKDAY', 'Weekday'], ['WEEKEND', 'Weekend'], ['HOLIDAY', 'Libur Nasional']].map(o => `<option value="${o[0]}" ${((existing && existing.day_type) || '') === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}
+            </select>
+          </div>
           <div id="ad-times" class="grid grid-cols-2 gap-2" style="${existing && !existing.present ? 'display:none' : ''}">
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Jam Mulai (opsional)</label>
@@ -9038,6 +9051,7 @@ const RTC_STANDARD_POSITIONS = [
         token: STATE.token, employee_id: empId,
         work_date: document.getElementById('ad-date').value,
         status: document.getElementById('ad-status').value,
+        day_type: document.getElementById('ad-type').value,
         start_time: (document.getElementById('ad-start') || {}).value || '',
         end_time: (document.getElementById('ad-end') || {}).value || '',
         note: document.getElementById('ad-note').value
