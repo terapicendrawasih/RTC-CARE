@@ -14,18 +14,66 @@
     const add = document.querySelector('[onclick="openNewPatientModal()"]') || document.querySelector('input[placeholder^="Cari nama"]');
     if (!add) return;
     if (add.tagName === 'INPUT') { const bar = add.closest('div').parentElement; if (fab.nextElementSibling !== bar) bar.before(fab); return; }
-    if (fab.nextElementSibling !== add) add.before(fab);
+    if (fab.nextElementSibling === add && add.parentElement.id === 'v99-group') return;
+    const group = document.createElement('div'); group.id = 'v99-group'; group.style.cssText = 'display:flex;align-items:stretch;gap:8px;flex:none';
+    add.before(group); group.append(fab, add);
+    fab.className = add.className.replace(/\bbg-\S+|\btext-white\b|\bhover:\S+/g, '');
+    fab.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;gap:6px;background:#fff;color:#0F172A;border:1px solid #CBD5E1;white-space:nowrap';
   }
   const box = el('div', 'v99-box', 'position:fixed;inset:0;z-index:45;background:#F8FAFC;overflow:auto;display:none;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px calc(env(safe-area-inset-bottom,0px) + 24px);-webkit-overflow-scrolling:touch');
-  let open = null, full = null;
+  let open = null, full = null, view = 'wait', reg = null, cmp = null;
   // Kiriman dengan anak yang sama = satu entri (yang terbaru di depan; rows sudah urut terbaru)
   const waiting = () => { const seen = {}; return rows.filter(r => r.status === 'BARU' && !seen[r.key] && (seen[r.key] = 1)); };
+  // ===== Tab di profil pasien: Rekam Medis (bawaan) dan Formulir Data Diri =====
+  let tabFor = '';
+  const staffRole = r => /^(owner|admin|therapist)$/.test(r);
+  window.v99Hidden = (pid, r) => staffRole(r) && tabFor === String(pid);
+  function panelHtml(pid) {
+    const card = x => `<div style="background:#fff;border:1px solid #E2E8F0;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px">${x}</div>`;
+    const F = (act, label, id) => `<button type="button" data-f="${act}" data-id="${E(id)}" style="min-height:44px;border-radius:12px;border:1px solid #E2E8F0;background:#fff;color:#0F172A;font-weight:700;font-size:13px">${label}</button>`;
+    if (!at || (busy && !rows.length)) return card('Memuat formulir…');
+    const mine = rows.filter(r => r.status === 'TERTAUT' && String(r.pid) === pid);
+    if (!mine.length) return card('Belum ada Formulir Data Diri yang tertaut ke pasien ini.' + (staff() ? F('queue', 'Buka Daftar Tunggu', '') : ''));
+    return '<div style="display:flex;flex-direction:column;gap:8px">' + mine.map(r => card(`<b>Formulir Data Diri</b><div style="color:#475569">Dikirim ${E(String(r.at).slice(0, 10).split('-').reverse().join('-'))} · ${E(r.answers['Nama Pengisi Formulir'] || '-')}</div><div style="color:#92400E">Isian orang tua. Bukan hasil asesmen.</div>${F('view', 'Lihat jawaban', r.id)}${staff() && r.hasPdf ? F('pdf', 'Ekspor PDF Formulir', r.id) : ''}`)).join('') + '</div>';
+  }
+  window.v99Tabs = (pt, r) => {
+    if (!staffRole(r)) return '';
+    const pid = String(pt.id), form = tabFor === pid;
+    const T = (v, label, on) => `<button type="button" role="tab" aria-selected="${on}" data-t="${v}" data-id="${E(pid)}" style="flex:1;min-height:44px;border-radius:12px;font-weight:700;font-size:13px;border:1px solid ${on ? '#0F172A' : '#E2E8F0'};background:${on ? '#0F172A' : '#fff'};color:${on ? '#fff' : '#0F172A'}">${label}</button>`;
+    return `<div role="tablist" style="display:flex;gap:8px;margin-top:12px">${T('rekam', 'Rekam Medis', !form)}${T('form', 'Formulir Data Diri', form)}</div><div id="v99-panel" data-id="${E(pid)}" style="margin-top:8px;${form ? '' : 'display:none'}">${form ? panelHtml(pid) : ''}</div>`;
+  };
+  function paintPanel() {
+    const n = document.getElementById('v99-panel');
+    if (!n || n.dataset.id !== tabFor) return;
+    const h = panelHtml(tabFor);
+    if (n.v99 !== h) { n.v99 = h; n.innerHTML = h; }
+  }
+  document.addEventListener('click', ev => {
+    const t = ev.target.closest('[data-t]'), f = ev.target.closest('[data-f]');
+    if (t) {
+      const form = t.dataset.t === 'form'; tabFor = form ? t.dataset.id : '';
+      const n = document.getElementById('v99-panel'), rk = document.getElementById('v99-rekam');
+      t.parentElement.querySelectorAll('[data-t]').forEach(x => { const on = x === t; x.setAttribute('aria-selected', on); x.style.background = x.style.borderColor = on ? '#0F172A' : '#fff'; if (!on) x.style.borderColor = '#E2E8F0'; x.style.color = on ? '#fff' : '#0F172A'; });
+      if (rk) rk.classList.toggle('hidden', form);
+      n.style.display = form ? '' : 'none';
+      if (form) { n.v99 = null; paintPanel(); refresh(false); }
+    } else if (f) {
+      const a = f.dataset.f, id = f.dataset.id;
+      if (a === 'queue') return fab.onclick();
+      if (a === 'view') { open = full = id; box.style.display = 'block'; box.scrollTop = 0; return paint(); }
+      f.disabled = true; f.textContent = 'Memproses…';
+      unduh(id).catch(e => alert(e.message)).then(() => { const n = document.getElementById('v99-panel'); if (n) n.v99 = null; paintPanel(); });
+    }
+  });
+  const unduh = id => api('intakePdf', { id }).then(d => { const n = document.createElement('a'); n.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(d.data), c => c.charCodeAt(0))], { type: 'application/pdf' })); n.download = d.name; document.body.appendChild(n); n.click(); n.remove(); });
   function paintFab() {
+    paintPanel();
     const ok = allowed(), n = ok ? (staff() ? waiting().length : rows.length) : 0;
     if (ok) {
       place();
-      const label = staff() ? 'Daftar Tunggu' + (n ? ' (' + n + ')' : '') : 'Formulir Pasien';
-      if (fab.textContent !== label) fab.textContent = label;
+      const text = staff() ? (window.innerWidth < 640 ? 'Tunggu' : 'Daftar Tunggu') : 'Formulir';
+      const label = E(text) + (staff() && n ? `<span style="background:#B91C1C;color:#fff;border-radius:99px;min-width:20px;padding:0 6px;font-size:11px;line-height:20px;font-weight:700">${n}</span>` : '');
+      if (fab.v99 !== label) { fab.v99 = label; fab.innerHTML = label; }
     } else fab.remove();
     if (!ok) box.style.display = 'none';
     document.querySelectorAll('[data-nav="patients"]').forEach(btn => {
@@ -46,12 +94,22 @@
     const jam = v => tgl(v) + ', ' + String(v).slice(11, 16).replace(':', '.');
     const chip = (t, bg = '#DBEAFE', fg = '#1E40AF') => `<span style="background:${bg};color:${fg};border-radius:99px;padding:3px 10px;font-size:12px;font-weight:700;white-space:nowrap">${t}</span>`;
     const item = (x, extra) => card(`<div style="display:flex;justify-content:space-between;gap:8px"><b>${E(x.name)}</b>${x.status === 'TERTAUT' ? chip(E(x.rm), '#ECFDF5', '#047857') : x.former ? chip('Bekas pasien', '#F1F5F9', '#475569') : x.match ? chip('Cocok: ' + E(x.match.rm), '#FEF3C7', '#92400E') : x.maybe.length ? chip('Mungkin ganda', '#FEE2E2', '#991B1B') : chip('Baru')}</div><div style="color:#475569">${tgl(x.dob)} · dikirim ${jam(x.at)}${x.answers['Nama Pengisi Formulir'] ? ' · ' + E(x.answers['Hubungan dengan Anak']) + ' ' + E(x.answers['Nama Pengisi Formulir']) : ''}${x.copies > 1 ? ' · ' + x.copies + ' kiriman' : ''}</div>${B('view', extra, '#fff', '#0F172A', x.id)}`);
-    if (!r) {
+    if (cmp && r && staff()) {
+      h += `<b style="font-size:19px">Bandingkan data</b><div style="color:#475569">Formulir "${E(r.name)}" dengan ${E(cmp.rm)} · ${E(cmp.name)}</div>`;
+      h += cmp.rows.map(x => card(`<div style="display:flex;justify-content:space-between"><b style="font-size:12px;color:#475569">${E(x[0])}</b>${x[3] ? chip('Sama', '#ECFDF5', '#047857') : chip('Beda', '#FEF3C7', '#92400E')}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;overflow-wrap:anywhere"><div><small style="color:#64748B">Formulir</small><br>${E(x[1] || '-')}</div><div><small style="color:#64748B">Data RTC CARE</small><br>${E(x[2] || '-')}</div></div>`)).join('');
+      h += card('Data pasien dan wali di RTC CARE tidak diubah. Perbarui lewat Edit Pasien bila perlu.') + B('pick', 'Tautkan ke ' + E(cmp.rm), '#047857', '#fff', r.id) + B('cancel', 'Batal');
+    } else if (!r) {
+      if (staff()) h += `<div style="display:flex;gap:8px">${['done', 'wait'].map(v => `<div style="flex:1;display:grid">${B('v-' + v, v === 'done' ? 'Terdaftar' : 'Daftar Tunggu (' + waiting().length + ')', view === v ? '#0F172A' : '#fff', view === v ? '#fff' : '#0F172A')}</div>`).join('')}</div>`;
+      if (staff() && view === 'done') {
+        h += `<input id="v99-s" placeholder="Cari nama / No. RM" style="min-height:44px;border:1px solid #E2E8F0;border-radius:12px;padding:0 12px;font-size:16px">`;
+        h += !reg ? card('Memuat pasien…') : reg.map(p => `<div data-s="${E((p.name + ' ' + p.rm).toLowerCase())}">${card(`<div style="display:flex;justify-content:space-between;gap:8px"><b>${E(p.name)}</b>${p.form ? chip('Ada formulir', '#ECFDF5', '#047857') : chip('Belum ada formulir', '#F1F5F9', '#475569')}</div><div style="color:#475569">${E(p.rm)} · ${tgl(p.dob)}</div>${B('profil', 'Buka profil', '#fff', '#0F172A', p.id)}`)}</div>`).join('');
+      } else {
       if (staff()) h += waiting().map(x => item(x, 'Periksa')).join('') || card('Tidak ada formulir menunggu.');
-      const done = rows.filter(x => x.status === 'TERTAUT');
+      const done = staff() ? [] : rows.filter(x => x.status === 'TERTAUT');
       if (done.length) h += '<b>' + (staff() ? 'Sudah tertaut ke pasien' : 'Pasien yang Anda tangani') + '</b>' + done.map(x => item(x, 'Formulir')).join('');
       if (!staff() && !done.length) h += card('Belum ada formulir dari pasien yang Anda tangani.');
       h += B('reload', 'Muat ulang');
+      }
     } else {
       const a = r.answers, hp = String(a['No. HP Orang Tua'] || '').replace(/\D/g, '').replace(/^0/, '62');
       h += `<div><b style="font-size:19px">${E(r.name)}</b><div style="color:#475569">${r.status === 'TERTAUT' ? E(r.rm) + ' · tertaut' : 'Daftar Tunggu · belum ada No. RM'} · dikirim ${jam(r.at)}</div></div><div style="background:#FEF3C7;color:#92400E;border-radius:12px;padding:10px 12px;font-weight:700">Isian orang tua. Bukan hasil asesmen.</div>`;
@@ -65,8 +123,10 @@
       }).join('');
       if (r.status === 'TERTAUT' && role() === 'owner') h += B('unlink', 'Lepas tautan', '#fff', '#B91C1C', r.id);
       if (r.status === 'BARU' && staff()) {
-        if (r.match) h += B('link', `Tautkan ke ${E(r.match.rm)} · ${E(r.match.name)}`, '#047857', '#fff', r.id);
-        else h += B('reg', 'Daftarkan', '#0F172A', '#fff', r.id);
+        const m = r.mirip || [];
+        h += m.length ? card(m.map(p => `<div><b>${E(p.rm)} · ${E(p.name)}</b><div style="color:#92400E">${E(p.why)}</div></div><button data-a="cmp" data-id="${E(r.id)}" data-p="${E(p.id)}" style="min-height:44px;border:0;border-radius:12px;background:#047857;color:#fff;font-weight:700">Tautkan (bandingkan dulu)</button>`).join(''), 'KEMUNGKINAN SUDAH TERDAFTAR')
+          : `<div style="background:#ECFDF5;color:#047857;border-radius:12px;padding:10px 12px;font-weight:700">✓ Tidak ada pasien serupa</div>`;
+        h += B('reg', 'Daftarkan', m.length ? '#fff' : '#0F172A', m.length ? '#0F172A' : '#fff', r.id);
         h += card(`<input id="v99-q" placeholder="Nama atau No. RM" style="min-height:44px;border:1px solid #E2E8F0;border-radius:12px;padding:0 12px;font-size:16px">${B('find', 'Cari', '#fff', '#0F172A', r.id)}<div id="v99-found"></div>`, 'TAUTKAN KE PASIEN YANG ADA');
         if (!r.former) h += B('del', 'Hapus formulir', '#fff', '#B91C1C', r.id);
       }
@@ -89,21 +149,26 @@
     set('gd-name', a['Nama Pengisi Formulir']); set('gd-email', a['Email Orang Tua']); set('gd-phone', a['No. HP Orang Tua']);
     document.querySelectorAll('input[name="pt-svc"]').forEach(n => { n.checked = false; });
   }
-  fab.onclick = () => { open = null; box.style.display = 'block'; paint(); refresh(true); };
+  box.addEventListener('input', ev => { if (ev.target.id !== 'v99-s') return; const q = ev.target.value.toLowerCase(); box.querySelectorAll('[data-s]').forEach(n => { n.style.display = n.dataset.s.includes(q) ? '' : 'none'; }); });
+  fab.onclick = () => { cmp = null; view = 'wait'; open = null; box.style.display = 'block'; paint(); refresh(true); };
   box.onclick = async ev => {
     const b = ev.target.closest('button'); if (!b || b.disabled) return;
     const a = b.dataset.a, id = b.dataset.id, r = rows.find(x => x.id === id);
+    if (a === 'back' || a === 'close') cmp = null;
     if (a === 'close') { box.style.display = 'none'; return; }
     if (a === 'back' || a === 'view') { open = a === 'view' ? id : null; box.scrollTop = 0; return paint(); }
     if (a === 'full') { full = full === open ? null : open; return paint(); }
     if (a === 'find') {
       const q = document.getElementById('v99-q').value.trim(); if (q.length < 2) return;
-      return api('intakePatients', { q }).then(d => { document.getElementById('v99-found').innerHTML = d.map(p => `<div style="margin-top:6px"><button data-a="pick" data-id="${E(id)}" data-p="${E(p.id)}" data-n="${E(p.rm + ' · ' + p.name)}" style="width:100%;min-height:44px;border:1px solid #E2E8F0;border-radius:12px;background:#fff">${E(p.rm)} · ${E(p.name)} · ${E(p.dob)}</button></div>`).join('') || 'Tidak ditemukan.'; }).catch(e => paint(e.message));
+      return api('intakePatients', { q }).then(d => { document.getElementById('v99-found').innerHTML = d.map(p => `<div style="margin-top:6px"><button data-a="cmp" data-id="${E(id)}" data-p="${E(p.id)}" style="width:100%;min-height:44px;border:1px solid #E2E8F0;border-radius:12px;background:#fff">${E(p.rm)} · ${E(p.name)} · ${E(p.dob)}</button></div>`).join('') || 'Tidak ditemukan.'; }).catch(e => paint(e.message));
     }
-    if (a === 'pick') {
-      if (!confirm('Tautkan formulir ini ke ' + b.dataset.n + '? Data pasien tidak diubah.')) return;
-      b.disabled = true;
-      return api('intakeLink', { id, patient_id: b.dataset.p }).then(() => { open = null; busy = null; return refresh(false); }).catch(e => paint(e.message));
+    if (a === 'cmp') { b.disabled = true; b.textContent = 'Memuat…'; return api('intakeCompare', { id, patient_id: b.dataset.p }).then(d => { cmp = d; box.scrollTop = 0; paint(); }).catch(e => paint(e.message)); }
+    if (a === 'cancel') { cmp = null; return paint(); }
+    if (a === 'pick') { b.disabled = true; b.textContent = 'Memproses…'; return api('intakeLink', { id, patient_id: cmp.id }).then(() => { cmp = null; open = null; reg = null; busy = null; return refresh(false); }).catch(e => paint(e.message)); }
+    if (a === 'v-done' || a === 'v-wait') { view = a.slice(2); paint(); if (view === 'done') api('intakeRegistered', {}).then(d => { reg = d; if (view === 'done' && open === null) paint(); }).catch(e => paint(e.message)); return; }
+    if (a === 'profil') {
+      const p = reg.find(x => x.id === id); box.style.display = 'none';
+      STATE.patientDetail = { id: p.id, rm: p.rm, name: p.name }; return renderActiveTabContent();
     }
     if (a === 'reg') return register(r).catch(e => alert(e.message));
     if (a === 'del' && prompt('Ketik HAPUS untuk menghapus formulir dan file Drive-nya.') !== 'HAPUS') return;

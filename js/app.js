@@ -2407,7 +2407,8 @@
           </div>` : ''}
           ${registrationBannerHtml_(pt, role)}
         </div>
-        <div class="mt-3">
+        ${window.v99Tabs ? window.v99Tabs(pt, role) : ''}
+        <div class="mt-3 ${window.v99Hidden && window.v99Hidden(pt.id, role) ? 'hidden' : ''}" id="v99-rekam">
           <div class="text-[11px] font-semibold text-slate-500 uppercase mb-1.5 px-0.5">Layanan Terdaftar (Enrollment)</div>
           <div class="space-y-2">
             ${(pt.enrollments || []).length === 0 ? '<p class="saas-card p-4 text-xs text-slate-500">Belum ada enrollment layanan aktif.</p>' : pt.enrollments.map(en => enrollmentCardHtml_(pt, en, role)).join('')}
