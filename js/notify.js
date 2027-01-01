@@ -1,7 +1,7 @@
 /* RTC CARE V89 — Notifikasi (Web Push): aktif/mati per perangkat, pengaturan Owner/Admin, ajakan otomatis per versi. */
 (function () {
   'use strict';
-  var VER = 'V98';
+  var VER = 'V 1.0.0';
   var LS = 'rtc_push_device', LS_OFF = 'rtc_push_off', LS_OUT = 'rtc_push_logout', LS_INTRO = 'rtc_push_intro', LS_LATER = 'rtc_push_later';
   var CFG_CACHE = 'rtc-push';          // dibaca service worker (tidak ikut terhapus saat ganti versi)
   var publicKey = '', synced = '', introTimer = 0;

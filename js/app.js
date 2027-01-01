@@ -947,7 +947,7 @@
                 <button type="button" onclick="switchAuthMode('activate')" class="text-xs font-semibold text-sky-700 hover:underline">
                   Punya Token Aktivasi Akun Baru? Aktivasi di sini
                 </button>
-                <p class="text-[10px] font-medium text-slate-400">Versi ${escapeHtml(APP_CONFIG.appVersion)}</p>
+                <p class="text-[10px] font-medium text-slate-400">${escapeHtml(APP_CONFIG.appVersion)}</p>
                 <p class="text-[11px] text-slate-400">
                   ${isEmployee ? 'Peran (Owner/Admin/Terapis) ditentukan otomatis oleh sistem.' : 'Nomor RM anak tidak dapat digunakan untuk login. Akun wajib diverifikasi Admin RTC.'}
                 </p>
@@ -1370,11 +1370,12 @@
       renderActiveTabContent();   // stale-while-revalidate: hanya menggambar ulang bila data di server berubah
     }, 180000);
     const VER_WARN = { shown: false };
-    function verNum_(v) { const m = /V(\d+)(?:\.(\d+))?/i.exec(String(v || '')); return m ? (+m[1]) * 100 + (+(m[2] || 0)) : 0; }
+    /* Skema V 1.0.0: penomoran lama (V98, V99) dianggap lebih tua daripada seri 1.x */
+    function verNum_(v) { const m = /V\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?/i.exec(String(v || '')); if (!m) return 0; if (+m[1] >= 50) return (+m[1]) * 100 + (+(m[2] || 0)); return (+m[1]) * 10000 * 100 + (+(m[2] || 0)) * 100 + (+(m[3] || 0)); }
     function versionCheck_(srvV) {
       if (VER_WARN.shown) return;
       const c = verNum_(APP_CONFIG.appVersion), sv = verNum_(srvV);
-      if (!c || !sv || Math.floor(c / 100) === Math.floor(sv / 100)) return;
+      if (!c || !sv || Math.floor(c / 1000000) === Math.floor(sv / 1000000)) return;
       VER_WARN.shown = true;
       setTimeout(function () {
         showToast(sv < c ? 'Server masih ' + srvV + ' sedangkan aplikasi ' + APP_CONFIG.appVersion + '. Owner: tempel Kode.gs terbaru ke Apps Script lalu Deploy > Kelola deployment > Versi baru.'
@@ -8668,8 +8669,7 @@ const RTC_STANDARD_POSITIONS = [
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Kehadiran Libur Nasional / hari (Rp)</label>
               <input type="number" inputmode="numeric" id="ac-att-hol" min="0" placeholder="Kosong = sama dengan Weekend" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
-              <p class="text-[10px] text-slate-500 mt-0.5">Dipakai pada tanggal libur nasional (otomatis) atau hari yang dikoreksi</p>
-              <button type="button" id="v99-libur-open" class="rtc-touch-btn mt-1 px-3 py-1.5 border border-slate-200 text-xs font-semibold rounded-lg">Kelola Hari Libur</button>
+              <p class="text-[10px] text-slate-500 mt-0.5">Tanggal libur otomatis dari kalender nasional. Bila keliru, ubah Jenis Hari lewat tombol Ubah di rekap admin.</p>
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Over Time / jam (Rp) *</label>

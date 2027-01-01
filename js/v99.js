@@ -202,21 +202,6 @@
       : [['Ubah untuk semua anak tersebut', { confirm_shared: true }], ['Batal', null]]);
     return extra ? send.call(this, fn, Object.assign(p, extra), opts) : { success: false, message: 'Dibatalkan. Tidak ada data yang disimpan.' };
   };
-  async function libur(year, change) {
-    const d = await api('liburApi', Object.assign({ year }, change));
-    let m = document.getElementById('v99-libur');
-    if (!m) { m = el('div', 'v99-libur', 'position:fixed;inset:0;z-index:100000;background:#F8FAFC;overflow:auto;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px calc(env(safe-area-inset-bottom,0px) + 24px)'); }
-    m.innerHTML = `<div style="max-width:480px;margin:auto;display:flex;flex-direction:column;gap:8px"><div style="display:flex;justify-content:space-between"><b style="font-size:19px">Libur Nasional ${year}</b>${B('x', 'Tutup')}</div>
-      <input id="v99-d" type="date" min="${year}-01-01" max="${year}-12-31" style="min-height:44px;font-size:16px"><input id="v99-nm" placeholder="Nama libur" style="min-height:44px;font-size:16px;padding:0 10px">${B('add', 'Simpan tanggal', '#0F172A', '#fff')}
-      ${Object.keys(d).sort().map(k => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;border-radius:12px;padding:6px 10px"><span>${k.split('-').reverse().join('-')} · ${E(d[k])}</span>${B('rm', 'Hapus', '#fff', '#B91C1C', k)}</div>`).join('')}</div>`;
-    m.onclick = ev => {
-      const b = ev.target.closest('button'); if (!b) return;
-      if (b.dataset.a === 'x') return m.remove();
-      const date = b.dataset.a === 'rm' ? b.dataset.id : document.getElementById('v99-d').value;
-      if (date) libur(year, { date, name: document.getElementById('v99-nm').value, remove: b.dataset.a === 'rm' }).catch(e => alert(e.message));
-    };
-  }
-  document.addEventListener('click', ev => { if (ev.target.id === 'v99-libur-open') libur(Math.max(2027, Number(STATE.tariffYear) || new Date().getFullYear())).catch(e => alert(e.message)); });
   // Ringan: cek peran tiap 2 detik (tanpa server), ambil data paling sering tiap 5 menit.
   setInterval(() => { paintFab(); if (allowed() && !document.hidden && (Date.now() - at > 300000 || who !== STATE.user.id + STATE.user.activeRole)) { at = Date.now(); refresh(false); } }, 2000);
 })();
