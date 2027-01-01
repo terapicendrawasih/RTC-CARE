@@ -30,7 +30,7 @@
   window.v99Hidden = (pid, r) => staffRole(r) && tabFor === String(pid);
   function panelHtml(pid) {
     const card = x => `<div style="background:#fff;border:1px solid #E2E8F0;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px">${x}</div>`;
-    const F = (act, label, id) => `<button type="button" data-f="${act}" data-id="${E(id)}" style="min-height:44px;border-radius:12px;border:1px solid #E2E8F0;background:#fff;color:#0F172A;font-weight:700;font-size:13px">${label}</button>`;
+    const F = (act, label, id) => `<button type="button" data-v99-act="${act}" data-id="${E(id)}" style="min-height:44px;border-radius:12px;border:1px solid #E2E8F0;background:#fff;color:#0F172A;font-weight:700;font-size:13px">${label}</button>`;
     if (!at || (busy && !rows.length)) return card('Memuat formulir…');
     const mine = rows.filter(r => r.status === 'TERTAUT' && String(r.pid) === pid);
     if (!mine.length) return card('Belum ada Formulir Data Diri yang tertaut ke pasien ini.' + (staff() ? F('queue', 'Buka Daftar Tunggu', '') : ''));
@@ -39,7 +39,7 @@
   window.v99Tabs = (pt, r) => {
     if (!staffRole(r)) return '';
     const pid = String(pt.id), form = tabFor === pid;
-    const T = (v, label, on) => `<button type="button" role="tab" aria-selected="${on}" data-t="${v}" data-id="${E(pid)}" style="flex:1;min-height:44px;border-radius:12px;font-weight:700;font-size:13px;border:1px solid ${on ? '#0F172A' : '#E2E8F0'};background:${on ? '#0F172A' : '#fff'};color:${on ? '#fff' : '#0F172A'}">${label}</button>`;
+    const T = (v, label, on) => `<button type="button" role="tab" aria-selected="${on}" data-v99-tab="${v}" data-id="${E(pid)}" style="flex:1;min-height:44px;border-radius:12px;font-weight:700;font-size:13px;border:1px solid ${on ? '#0F172A' : '#E2E8F0'};background:${on ? '#0F172A' : '#fff'};color:${on ? '#fff' : '#0F172A'}">${label}</button>`;
     return `<div role="tablist" style="display:flex;gap:8px;margin-top:12px">${T('rekam', 'Rekam Medis', !form)}${T('form', 'Formulir Data Diri', form)}</div><div id="v99-panel" data-id="${E(pid)}" style="margin-top:8px;${form ? '' : 'display:none'}">${form ? panelHtml(pid) : ''}</div>`;
   };
   function paintPanel() {
@@ -49,16 +49,17 @@
     if (n.v99 !== h) { n.v99 = h; n.innerHTML = h; }
   }
   document.addEventListener('click', ev => {
-    const t = ev.target.closest('[data-t]'), f = ev.target.closest('[data-f]');
+    // Penanda khusus v99: data-f/data-t umum bentrok dengan tab menu Informasi
+    const t = ev.target.closest('[data-v99-tab]'), f = ev.target.closest('[data-v99-act]');
     if (t) {
-      const form = t.dataset.t === 'form'; tabFor = form ? t.dataset.id : '';
+      const form = t.dataset.v99Tab === 'form'; tabFor = form ? t.dataset.id : '';
       const n = document.getElementById('v99-panel'), rk = document.getElementById('v99-rekam');
-      t.parentElement.querySelectorAll('[data-t]').forEach(x => { const on = x === t; x.setAttribute('aria-selected', on); x.style.background = x.style.borderColor = on ? '#0F172A' : '#fff'; if (!on) x.style.borderColor = '#E2E8F0'; x.style.color = on ? '#fff' : '#0F172A'; });
+      t.parentElement.querySelectorAll('[data-v99-tab]').forEach(x => { const on = x === t; x.setAttribute('aria-selected', on); x.style.background = x.style.borderColor = on ? '#0F172A' : '#fff'; if (!on) x.style.borderColor = '#E2E8F0'; x.style.color = on ? '#fff' : '#0F172A'; });
       if (rk) rk.classList.toggle('hidden', form);
       n.style.display = form ? '' : 'none';
       if (form) { n.v99 = null; paintPanel(); refresh(false); }
     } else if (f) {
-      const a = f.dataset.f, id = f.dataset.id;
+      const a = f.dataset.v99Act, id = f.dataset.id;
       if (a === 'queue') return fab.onclick();
       if (a === 'view') { open = full = id; box.style.display = 'block'; box.scrollTop = 0; return paint(); }
       f.disabled = true; f.textContent = 'Memproses…';

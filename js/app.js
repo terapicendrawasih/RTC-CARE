@@ -9110,7 +9110,7 @@ const RTC_STANDARD_POSITIONS = [
                 <button type="button" onclick="toggleExpenseMonth('${m.year_month}')" class="w-full py-2.5 flex items-center justify-between gap-2 text-left" aria-expanded="${isOpen}">
                   <div class="min-w-0">
                     <div class="text-xs font-bold text-slate-900">${escapeHtml(m.month_label)}</div>
-                    <div class="text-[11px] text-slate-500">${m.count} pengeluaran</div>
+                    <div class="text-[11px] text-slate-500">${m.count ? m.count + ' pengeluaran' : 'Tidak ada pengeluaran'}</div>
                   </div>
                   <div class="flex items-center gap-2 shrink-0">
                     <span class="text-sm font-bold text-rose-700">${formatRupiah(m.total)}</span>
@@ -9118,6 +9118,7 @@ const RTC_STANDARD_POSITIONS = [
                   </div>
                 </button>
                 ${isOpen ? `<div class="mb-2 rounded-xl border border-slate-100 bg-slate-50/60 divide-y divide-slate-100">
+                  ${items.length ? '' : '<div class="px-2.5 py-2 text-[11px] text-slate-400">Tidak ada pengeluaran pada bulan ini.</div>'}
                   ${items.map(i => `
                     <div class="px-2.5 py-2 flex items-center justify-between gap-2">
                       <div class="min-w-0">
@@ -9129,6 +9130,7 @@ const RTC_STANDARD_POSITIONS = [
                         <button type="button" onclick="handleDeleteExpense('${escapeHtml(i.id)}', ${jsq(i.description)})" class="px-2 py-1 border border-rose-200 bg-rose-50 text-rose-700 text-[11px] font-semibold rounded-lg">Hapus</button>
                       </div>
                     </div>`).join('')}
+                  <div class="p-2"><button type="button" onclick="openExpenseModal('', '${m.year_month}')" class="rtc-touch-btn w-full py-2 border border-rose-200 bg-rose-50 text-rose-700 text-[11px] font-semibold rounded-lg">+ Tambah pengeluaran ${escapeHtml(m.month_label)}</button></div>
                 </div>` : ''}
               </div>`;
           }).join('');
@@ -9172,14 +9174,18 @@ const RTC_STANDARD_POSITIONS = [
     }
     async function setExpenseYear(y) { STATE.expOpen = {}; await loadExpenses_(y); }
 
-    function openExpenseModal(id) {
+    function openExpenseModal(id, ym) {
       const it = id ? ((STATE.expenses && STATE.expenses.items) || []).find(x => x.id === id) : null;
       if (id && !it) return;
+      // V 1.0.1: tanggal mengikuti periode yang dipilih; tahun lalu tanpa bulan = wajib dipilih sendiri (cegah salah periode)
+      const today = todayLocal_();
+      const vy = String((STATE.expenses && STATE.expenses.year) || '');
+      const defDate = ym ? (ym === today.slice(0, 7) ? today : ym + '-01') : (vy && vy !== today.slice(0, 4) ? '' : today);
       openModal(it ? 'Edit Pengeluaran RTC' : 'Tambah Pengeluaran RTC', `
         <form onsubmit="handleExpenseSubmit(event, ${jsq(id || '')})" class="space-y-3">
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Tanggal *</label>
-            <input type="date" id="ex-date" required value="${escapeHtml(it ? it.date : todayLocal_())}" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
+            <input type="date" id="ex-date" required style="min-height:38px" value="${escapeHtml(it ? it.date : defDate)}" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
             <p class="text-[11px] text-slate-500 mt-1">Bulan & tahun pengeluaran mengikuti tanggal ini.</p>
           </div>
           <div>
@@ -9243,7 +9249,7 @@ const RTC_STANDARD_POSITIONS = [
             <div style="display:flex;justify-content:space-between;font-weight:700;font-size:13px;border-bottom:2px solid #0f172a;padding-bottom:4px;margin-bottom:4px;"><span>${escapeHtml(m.month_label)}</span><span>${formatRupiah(m.total)}</span></div>
             <table style="width:100%;border-collapse:collapse;font-size:12px;">
               <thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:6px;border-bottom:1px solid #cbd5e1;width:110px;">Tanggal</th><th style="padding:6px;border-bottom:1px solid #cbd5e1;">Deskripsi</th><th style="padding:6px;border-bottom:1px solid #cbd5e1;text-align:right;width:130px;">Nominal</th></tr></thead>
-              <tbody>${items.map(i => `<tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">${escapeHtml(i.date)}</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;">${escapeHtml(i.description)}</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">${formatRupiah(i.amount)}</td></tr>`).join('')}</tbody>
+              <tbody>${items.length ? '' : '<tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">-</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Tidak ada pengeluaran</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">Rp 0</td></tr>'}${items.map(i => `<tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">${escapeHtml(i.date)}</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;">${escapeHtml(i.description)}</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">${formatRupiah(i.amount)}</td></tr>`).join('')}</tbody>
             </table>
           </div>`;
       }).join('') || '<table><thead><tr><th>No</th><th>Tanggal</th><th>Deskripsi</th><th style="text-align:right">Nominal</th></tr></thead><tbody><tr><td>-</td><td>-</td><td>Tidak ada pengeluaran pada periode ini</td><td style="text-align:right">Rp 0</td></tr></tbody></table>';
